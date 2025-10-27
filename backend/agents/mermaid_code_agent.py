@@ -52,7 +52,7 @@ class MermaidCodeAgent:
             Mermaid diagram code as string
         """
         try:
-            logger.info(f"Starting Mermaid diagram generation for {repo_owner}/{repo_name}")
+            logger.info(f"[Track A] [Mermaid] Starting diagram generation for {repo_owner}/{repo_name}")
             
             if stream_callback:
                 stream_callback("🎨 Generating Mermaid diagram...")
@@ -64,13 +64,19 @@ class MermaidCodeAgent:
                 json.dumps(analysis_output, indent=2)
             )
             
+            # Log tokens and prompt BEFORE LLM call
+            token_est = self.llm._estimate_tokens(prompt) if hasattr(self.llm, '_estimate_tokens') else None
+            logger.info(f"[Track A] [Mermaid] Diagram Generation LLM Call")
+            logger.info(f"[Track A] [Mermaid] Tokens: {token_est}")
+            logger.debug(f"[Track A] [Mermaid] Prompt (first 500 chars):\n{prompt[:500]}...")
+            
             # Log prompt for debugging
             log_llm_request("diagram_generation", prompt, f"{repo_owner}_{repo_name}")
             
             if stream_callback:
                 stream_callback("  → Sending architecture to AI for visualization...")
             
-            logger.debug(f"Sending diagram generation request to LLM for {repo_owner}/{repo_name}")
+            logger.debug(f"[Track A] [Mermaid] Sending diagram generation request to LLM for {repo_owner}/{repo_name}")
             
             # Create a wrapper callback for streaming
             llm_stream_callback = None
@@ -99,7 +105,7 @@ class MermaidCodeAgent:
                 mermaid_code = self._extract_mermaid_from_response(response)
                 log_mermaid_code(mermaid_code, "diagram_generation", f"{repo_owner}_{repo_name}", is_fixed=False)
             except ValueError as e:
-                logger.error(f"Could not extract Mermaid code from response: {response[:200]}")
+                logger.error(f"[Track A] [Mermaid] Could not extract Mermaid code from response: {response[:200]}")
                 log_error(str(e), "diagram_extraction", f"{repo_owner}_{repo_name}", e)
                 raise ValueError(f"Could not extract Mermaid code from response: {e}")
             
@@ -118,7 +124,7 @@ class MermaidCodeAgent:
             log_validation_result(is_valid, "", mermaid_code_final, "diagram_generation", f"{repo_owner}_{repo_name}")
             
             if not is_valid:
-                logger.warning(f"Mermaid code validation failed, but proceeding with best effort")
+                logger.warning(f"[Track A] [Mermaid] Diagram code validation failed, but proceeding with best effort")
                 if stream_callback:
                     stream_callback(f"  ⚠️ Diagram may have syntax issues, attempting to render...")
             else:
@@ -127,7 +133,7 @@ class MermaidCodeAgent:
             
             mermaid_code = mermaid_code_final
             
-            logger.info(f"Mermaid diagram generation complete for {repo_owner}/{repo_name}")
+            logger.info(f"[Track A] [Mermaid] Diagram generation complete for {repo_owner}/{repo_name}")
             
             if stream_callback:
                 stream_callback(f"  ✓ Generated diagram ({len(mermaid_code)} characters)")

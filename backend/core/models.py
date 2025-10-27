@@ -57,6 +57,10 @@ class AnalysisResponse(BaseModel):
     version: str
     analysis_output: Dict[str, Any]
     mermaid_diagram: Optional[str] = None
+    # Track B enrichments
+    semantic_enrichment: Optional[Dict[str, Any]] = None
+    code_smell_analysis: Optional[Dict[str, Any]] = None
+    final_summary: Optional[Dict[str, Any]] = None
     
     class Config:
         populate_by_name = True
@@ -159,6 +163,10 @@ class AnalysisDB(BaseModel):
     version: str
     analysis_output: Dict[str, Any]
     mermaid_diagram: Optional[str] = None
+    # Track B enrichments
+    semantic_enrichment: Optional[Dict[str, Any]] = None
+    code_smell_analysis: Optional[Dict[str, Any]] = None
+    final_summary: Optional[Dict[str, Any]] = None
     
     class Config:
         json_encoders = {

@@ -81,6 +81,7 @@ mongodb_data/
 .coverage
 htmlcov/
 .tox/
+mock_testing/ 
 
 # Outputs 
 output/

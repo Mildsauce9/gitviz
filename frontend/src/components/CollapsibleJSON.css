@@ -1,0 +1,102 @@
+.json-object,
+.json-array {
+  font-family: 'Courier New', monospace;
+  font-size: 14px;
+  line-height: 1.6;
+}
+
+.json-toggle {
+  cursor: pointer;
+  user-select: none;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.json-toggle:hover {
+  background-color: rgba(255, 255, 255, 0.05);
+  border-radius: 4px;
+}
+
+.arrow {
+  display: inline-block;
+  font-size: 10px;
+  transition: transform 0.2s ease;
+  color: #888;
+  min-width: 12px;
+}
+
+.arrow.open {
+  transform: rotate(90deg);
+}
+
+.arrow.closed {
+  transform: rotate(0deg);
+}
+
+.json-content {
+  padding-left: 24px;
+  border-left: 1px solid rgba(255, 255, 255, 0.1);
+  margin-left: 8px;
+}
+
+.json-property {
+  margin: 4px 0;
+}
+
+.json-array-item {
+  margin: 4px 0;
+}
+
+.json-key {
+  color: #9cdcfe;
+  font-weight: 500;
+}
+
+.json-string {
+  color: #ce9178;
+}
+
+.json-number {
+  color: #b5cea8;
+}
+
+.json-boolean {
+  color: #569cd6;
+  font-weight: bold;
+}
+
+.json-null {
+  color: #569cd6;
+  font-style: italic;
+}
+
+.json-undefined {
+  color: #999;
+  font-style: italic;
+}
+
+.json-bracket {
+  color: #d4d4d4;
+  font-weight: bold;
+}
+
+.json-colon {
+  color: #d4d4d4;
+  margin: 0 4px;
+}
+
+.json-comma {
+  color: #d4d4d4;
+}
+
+.json-preview {
+  color: #888;
+  font-style: italic;
+  margin: 0 8px;
+}
+
+.json-empty {
+  color: #888;
+  font-style: italic;
+}

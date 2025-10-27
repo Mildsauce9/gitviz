@@ -63,7 +63,8 @@ export const analyzeRepositoryStream = async (githubUrl, entryPoints = [], onPro
     const reader = response.body.getReader();
     const decoder = new TextDecoder();
 
-    let result = null;
+    let diagramResult = null;  // Store diagram_ready result
+    let trackBResult = null;   // Store track_b_complete result
     let buffer = ''; // Buffer for incomplete SSE messages
 
     while (true) {
@@ -90,9 +91,14 @@ export const analyzeRepositoryStream = async (githubUrl, entryPoints = [], onPro
                 onProgress(data);
               }
 
-              // Check if complete
-              if (data.status === 'complete' && data.result) {
-                result = data.result;
+              // Check if diagram is ready (navigate to results immediately)
+              if (data.status === 'diagram_ready' && data.result) {
+                diagramResult = data.result;
+              }
+
+              // Check if Track B is complete (update analysis tab)
+              if (data.status === 'track_b_complete' && data.result) {
+                trackBResult = data.result;
               }
 
               // Check for error
@@ -108,7 +114,8 @@ export const analyzeRepositoryStream = async (githubUrl, entryPoints = [], onPro
       }
     }
 
-    return result;
+    // Return diagram result immediately when available (Track B may still be processing)
+    return diagramResult || trackBResult;
   } catch (error) {
     if (error.response) {
       throw new Error(error.response.data.detail || 'Failed to analyze repository');
@@ -180,6 +187,21 @@ export const getAnalysisSummary = async (repositoryId) => {
   } catch (error) {
     if (error.response) {
       throw new Error(error.response.data.detail || 'Failed to fetch analysis summary');
+    }
+    throw error;
+  }
+};
+
+/**
+ * Get final Track B summary with semantic enrichment, code smell analysis, and summary
+ */
+export const getFinalSummary = async (repositoryId) => {
+  try {
+    const response = await api.get(`/api/analysis/repository/${repositoryId}/final-summary`);
+    return response.data;
+  } catch (error) {
+    if (error.response) {
+      throw new Error(error.response.data.detail || 'Failed to fetch final summary');
     }
     throw error;
   }

@@ -173,3 +173,49 @@ async def get_architecture_summary(
     except Exception as e:
         logger.error(f"Error fetching architecture summary: {e}")
         raise HTTPException(status_code=500, detail=str(e))
+
+
+@router.get("/repository/{repository_id}/final-summary")
+async def get_final_summary(
+    repository_id: str,
+    service: AnalysisService = Depends(get_analysis_service)
+):
+    """
+    Get final Track B summary for a repository
+    Includes semantic enrichment, code smell analysis, and final summary
+    """
+    try:
+        logger.info(f"Fetching final summary (Track B) for repository: {repository_id}")
+        
+        analysis = await service.get_analysis(repository_id)
+        
+        if not analysis:
+            raise HTTPException(
+                status_code=404,
+                detail=f"Analysis for repository {repository_id} not found"
+            )
+        
+        # Return the Track B final summary if available, otherwise return a placeholder
+        final_summary = analysis.get("final_summary")
+        
+        if not final_summary:
+            # If Track B hasn't been run yet, return base analysis
+            return {
+                "status": "track_b_not_run",
+                "message": "Track B analysis (semantic enrichment, code smell, summary) has not been executed yet",
+                "analysis_output": analysis.get("analysis_output", {})
+            }
+        
+        return {
+            "status": "complete",
+            "final_summary": final_summary,
+            "semantic_enrichment": analysis.get("semantic_enrichment"),
+            "code_smell_analysis": analysis.get("code_smell_analysis"),
+            "analysis_output": analysis.get("analysis_output", {})
+        }
+        
+    except HTTPException:
+        raise
+    except Exception as e:
+        logger.error(f"Error fetching final summary: {e}")
+        raise HTTPException(status_code=500, detail=str(e))

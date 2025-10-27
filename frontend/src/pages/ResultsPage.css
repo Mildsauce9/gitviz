@@ -100,22 +100,15 @@
   border-radius: 8px;
   box-shadow: 0 2px 4px rgba(0,0,0,0.3);
   overflow: auto;
-  height: 70vh;
   min-height: 500px;
-  display: flex;
-  align-items: flex-start;
-  justify-content: flex-start;
   position: relative;
 }
 
 .mermaid-wrapper {
-  display: inline-flex;
-  align-items: flex-start;
-  justify-content: flex-start;
-  transform-origin: 0 0;
-  transition: transform 0.2s ease-out;
+  display: inline-block;
+  transform-origin: top left;
+  transition: transform 0.15s ease-out;
   padding: 20px;
-  min-width: min-content;
 }
 
 .mermaid {
@@ -125,91 +118,41 @@
   border-radius: 8px;
   box-shadow: 0 4px 6px rgba(0, 0, 0, 0.1);
   display: inline-block;
-  width: max-content;
 }
 
 .mermaid svg {
-  max-width: none;
-  height: auto;
   display: block;
-  transform-origin: 0 0;
 }
 
-/* Increase all text in mermaid diagrams */
-.mermaid text {
-  font-size: 34px !important;
-  font-weight: 500 !important;
-}
-
-/* Increase node sizes */
-.mermaid .node {
-  font-size: 34px !important;
-}
-
-.mermaid .nodeLabel {
-  font-size: 34px !important;
-  font-weight: 500 !important;
-}
-
-/* Increase edge text/labels */
-.mermaid .edgeLabel {
-  font-size: 32px !important;
-  font-weight: 500 !important;
-}
-
-.mermaid .edgePath {
-  stroke-width: 3px !important;
-}
-
-.mermaid path {
-  stroke-width: 3px !important;
-}
-
-/* Increase marker sizes (arrows, circles) */
-.mermaid marker {
-  stroke-width: 2px !important;
-}
-
-.mermaid circle {
-  stroke-width: 2px !important;
-}
-
-.mermaid rect {
-  stroke-width: 2px !important;
-}
-
-/* Flowchart specific styling */
-.mermaid .flowchart-v2 text {
-  font-size: 34px !important;
-  font-weight: 600 !important;
-}
-
-.mermaid .flowchart-v2 .node {
-  font-size: 34px !important;
-}
-
-/* Class diagram styling */
-.mermaid .classLabel text {
-  font-size: 34px !important;
-  font-weight: 600 !important;
-}
-
-/* Sequence diagram styling */
-.mermaid .sequenceNumber {
-  font-size: 32px !important;
-}
-
-.mermaid .actor {
-  stroke-width: 2px !important;
-}
+/* Remove all custom mermaid size overrides - use defaults */
 
 .summary-container,
+.analysis-container,
 .statistics-container {
   background-color: #2a2a2a;
   padding: 20px;
   border-radius: 8px;
   box-shadow: 0 2px 4px rgba(0,0,0,0.3);
   min-height: 400px;
+}
+
+.analysis-container {
+  max-height: 70vh;
+  overflow-y: auto;
+}
+
+.analysis-content {
+  background-color: #333;
+  padding: 15px;
+  border-radius: 4px;
+  border: 1px solid #444;
+}
+
+.analysis-content h3 {
+  margin-top: 0;
+  color: #4CAF50;
+  font-size: 20px;
+  margin-bottom: 20px;
 }
 
 .summary-container pre {

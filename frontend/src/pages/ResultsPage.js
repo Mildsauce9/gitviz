@@ -1,6 +1,7 @@
 import React, { useState, useEffect, useRef } from 'react';
 import { useLocation, useNavigate } from 'react-router-dom';
-import { getAnalysisWithDiagram, getAnalysisSummary, getMetadataStatistics } from '../services/api';
+import { getAnalysisWithDiagram, getFinalSummary, getMetadataStatistics } from '../services/api';
+import CollapsibleJSON from '../components/CollapsibleJSON';
 import './ResultsPage.css';
 import mermaid from 'mermaid';
 
@@ -9,38 +10,32 @@ const ResultsPage = () => {
   const navigate = useNavigate();
   const mermaidRef = useRef(null);
   const renderCounterRef = useRef(0);
+  const pollIntervalRef = useRef(null);  // Track polling interval
   
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
   const [diagramCode, setDiagramCode] = useState('');
-  const [summary, setSummary] = useState(null);
+  const [analysisData, setAnalysisData] = useState(null);  // Changed from summary to analysisData
   const [statistics, setStatistics] = useState(null);
   const [activeTab, setActiveTab] = useState('diagram');
-  const [zoom, setZoom] = useState(1.8); // default zoom
-  const [panX, setPanX] = useState(0); // Will be recalculated after diagram renders
+  const [zoom, setZoom] = useState(1.0); // Start at 100% zoom
+  const [panX, setPanX] = useState(0);
   const [panY, setPanY] = useState(0);
-  const [diagramScale, setDiagramScale] = useState(1.5); // Scale for diagram rendering (1.5x = 50% larger)
+  const [diagramScale, setDiagramScale] = useState(1.0); // Normal default scale (100%)
+  const [trackBComplete, setTrackBComplete] = useState(false);  // Track B completion status
+  const [trackBLoading, setTrackBLoading] = useState(false);  // Track B loading status
 
   useEffect(() => {
-    // Initialize Mermaid with larger node and text sizes
+    // Initialize Mermaid with normal default settings - no max width constraints
     mermaid.initialize({ 
       startOnLoad: false,
       theme: 'default',
       securityLevel: 'loose',
-      // Increase diagram element sizes
       flowchart: {
-        nodeSpacing: 100,      // Increased from default ~50
-        rankSpacing: 150,      // Increased from default ~50
-        padding: 20,
-        curve: 'linear'
-      },
-      // Global font size increase
-      fontSize: 34,            // Increased to 34px for better readability
-      fontFamily: 'arial, sans-serif',
-      // SVG and text rendering settings
-      securityLevel: 'loose',
-      // Make edges thicker
-      lineWidth: 3
+        useMaxWidth: false,  // Don't constrain width
+        htmlLabels: true,
+        curve: 'basis'
+      }
     });
   }, []);
 
@@ -48,8 +43,10 @@ const ResultsPage = () => {
   const applyZoomToWrapper = () => {
     if (mermaidRef.current) {
       const wrapper = mermaidRef.current;
-      wrapper.style.transform = `scale(${zoom}) translate(${panX}px, ${panY}px)`;
-      console.log('[DIAGRAM] Applied zoom:', zoom, 'pan:', panX, panY);
+      // Apply transform directly without translate (pan is handled by scroll)
+      wrapper.style.transform = `scale(${zoom})`;
+      wrapper.style.transformOrigin = 'top left';
+      console.log('[DIAGRAM] Applied zoom:', zoom);
     }
   };
 
@@ -68,10 +65,35 @@ const ResultsPage = () => {
     }, 150);
   };
 
+  // Poll for Track B updates
+  const pollTrackB = async (repositoryId) => {
+    try {
+      console.log('[ResultsPage] Polling for Track B updates...');
+      const analysisResponse = await getFinalSummary(repositoryId);
+      
+      if (analysisResponse && analysisResponse.status === 'complete') {
+        console.log('[ResultsPage] Track B complete!');
+        setAnalysisData(analysisResponse);
+        setTrackBComplete(true);
+        setTrackBLoading(false);
+        
+        // Stop polling
+        if (pollIntervalRef.current) {
+          clearInterval(pollIntervalRef.current);
+          pollIntervalRef.current = null;
+        }
+      } else {
+        console.log('[ResultsPage] Track B still processing...');
+      }
+    } catch (err) {
+      console.error('[ResultsPage] Error polling Track B:', err);
+    }
+  };
+
   useEffect(() => {
     const fetchData = async () => {
       // Check if we have repository data from navigation
-      const { repositoryId, owner, name } = location.state || {};
+      const { repositoryId, owner, name, trackBComplete: initialTrackBComplete } = location.state || {};
       
       if (!repositoryId) {
         setError('No repository data found. Please analyze a repository first.');
@@ -82,20 +104,43 @@ const ResultsPage = () => {
       try {
         setLoading(true);
         
-        // Fetch diagram, summary, and statistics in parallel
-        const [diagramData, summaryData, statsData] = await Promise.all([
+        // Fetch diagram and statistics immediately
+        const [diagramData, statsData] = await Promise.all([
           getAnalysisWithDiagram(repositoryId),
-          getAnalysisSummary(repositoryId).catch(() => null),
           getMetadataStatistics(repositoryId).catch(() => null)
         ]);
 
         if (diagramData && diagramData.mermaid_code) {
           setDiagramCode(diagramData.mermaid_code);
-          setSummary(summaryData);
           setStatistics(statsData);
         } else {
           setError('No diagram generated yet. The analysis may still be processing.');
+          setLoading(false);
+          return;
         }
+        
+        // Check Track B status
+        const analysisResponse = await getFinalSummary(repositoryId).catch(() => null);
+        
+        if (analysisResponse && analysisResponse.status === 'complete') {
+          console.log('[ResultsPage] Track B already complete');
+          setAnalysisData(analysisResponse);
+          setTrackBComplete(true);
+        } else if (initialTrackBComplete === false) {
+          // Track B is still running - start polling
+          console.log('[ResultsPage] Track B still running, starting polling...');
+          setTrackBLoading(true);
+          setTrackBComplete(false);
+          
+          // Poll every 3 seconds
+          pollIntervalRef.current = setInterval(() => {
+            pollTrackB(repositoryId);
+          }, 3000);
+          
+          // Also poll immediately
+          pollTrackB(repositoryId);
+        }
+        
       } catch (err) {
         setError(err.message || 'Failed to fetch analysis results.');
       } finally {
@@ -104,15 +149,20 @@ const ResultsPage = () => {
     };
 
     fetchData();
+    
+    // Cleanup polling on unmount
+    return () => {
+      if (pollIntervalRef.current) {
+        clearInterval(pollIntervalRef.current);
+        pollIntervalRef.current = null;
+      }
+    };
   }, [location.state]);
 
   // Re-render diagram when activeTab changes to 'diagram' AND diagramCode exists
   useEffect(() => {
     if (activeTab === 'diagram' && diagramCode && mermaidRef.current) {
-      console.log('[DIAGRAM] Starting render process');
-      
-      // Reset diagram scale when rendering a new diagram
-      setDiagramScale(1.5);
+      console.log('[DIAGRAM] Starting render process for tab switch');
       
       // Clear previous content
       mermaidRef.current.innerHTML = '';
@@ -142,7 +192,16 @@ const ResultsPage = () => {
           if (mermaid.run && typeof mermaid.run === 'function') {
             mermaid.run().then(() => {
               console.log('[DIAGRAM] Mermaid.run() completed successfully');
-              // After render, apply zoom to wrapper and center diagram
+              // After render, apply scale to the diagram elements
+              const mermaidDiv = mermaidRef.current.querySelector('.mermaid');
+              if (mermaidDiv) {
+                mermaidDiv.style.transform = `scale(${diagramScale})`;
+                mermaidDiv.style.transformOrigin = '0 0';
+                mermaidDiv.style.width = `${100 / diagramScale}%`;
+                mermaidDiv.style.height = 'auto';
+                console.log('[DIAGRAM] Applied diagram scale after render:', diagramScale);
+              }
+              // Apply zoom to wrapper and center diagram
               applyZoomToWrapper();
               centerDiagram();
             }).catch((err) => {
@@ -151,6 +210,13 @@ const ResultsPage = () => {
               console.log('[DIAGRAM] Trying fallback with contentLoaded');
               mermaid.contentLoaded();
               setTimeout(() => {
+                const mermaidDiv = mermaidRef.current.querySelector('.mermaid');
+                if (mermaidDiv) {
+                  mermaidDiv.style.transform = `scale(${diagramScale})`;
+                  mermaidDiv.style.transformOrigin = '0 0';
+                  mermaidDiv.style.width = `${100 / diagramScale}%`;
+                  mermaidDiv.style.height = 'auto';
+                }
                 applyZoomToWrapper();
                 centerDiagram();
               }, 100);
@@ -160,6 +226,13 @@ const ResultsPage = () => {
             console.log('[DIAGRAM] mermaid.run not available, using contentLoaded');
             mermaid.contentLoaded();
             setTimeout(() => {
+              const mermaidDiv = mermaidRef.current.querySelector('.mermaid');
+              if (mermaidDiv) {
+                mermaidDiv.style.transform = `scale(${diagramScale})`;
+                mermaidDiv.style.transformOrigin = '0 0';
+                mermaidDiv.style.width = `${100 / diagramScale}%`;
+                mermaidDiv.style.height = 'auto';
+              }
               applyZoomToWrapper();
               centerDiagram();
             }, 100);
@@ -170,6 +243,13 @@ const ResultsPage = () => {
           try {
             mermaid.contentLoaded();
             setTimeout(() => {
+              const mermaidDiv = mermaidRef.current.querySelector('.mermaid');
+              if (mermaidDiv) {
+                mermaidDiv.style.transform = `scale(${diagramScale})`;
+                mermaidDiv.style.transformOrigin = '0 0';
+                mermaidDiv.style.width = `${100 / diagramScale}%`;
+                mermaidDiv.style.height = 'auto';
+              }
               applyZoomToWrapper();
               centerDiagram();
             }, 100);
@@ -179,28 +259,28 @@ const ResultsPage = () => {
         }
       }, 100);
     }
-  }, [activeTab, diagramCode]);
+  }, [activeTab, diagramCode]); // Remove diagramScale from dependencies to avoid re-render on scale change
 
-  // Update zoom transform when zoom or pan state changes
-  useEffect(() => {
-    if (activeTab === 'diagram' && mermaidRef.current) {
-      applyZoomToWrapper();
-    }
-  }, [zoom, panX, panY, activeTab]);
-
-  // Apply scale to mermaid diagram using CSS transform (much simpler)
+  // Separate effect for diagram scale changes (don't trigger full re-render)
   useEffect(() => {
     if (activeTab === 'diagram' && mermaidRef.current) {
       const mermaidDiv = mermaidRef.current.querySelector('.mermaid');
       if (mermaidDiv) {
         mermaidDiv.style.transform = `scale(${diagramScale})`;
         mermaidDiv.style.transformOrigin = '0 0';
-        mermaidDiv.style.width = `${100 * diagramScale}%`;
+        mermaidDiv.style.width = `${100 / diagramScale}%`;
         mermaidDiv.style.height = 'auto';
-        console.log('[DIAGRAM] Applied diagram scale:', diagramScale);
+        console.log('[DIAGRAM] Updated diagram scale:', diagramScale);
       }
     }
   }, [diagramScale, activeTab]);
+
+  // Update zoom transform when zoom state changes
+  useEffect(() => {
+    if (activeTab === 'diagram' && mermaidRef.current) {
+      applyZoomToWrapper();
+    }
+  }, [zoom, activeTab]);
 
   if (loading) {
     return (
@@ -241,23 +321,24 @@ const ResultsPage = () => {
       {/* Zoom controls */}
       {activeTab === 'diagram' && (
         <div style={{ display: 'flex', gap: 10, alignItems: 'center', marginBottom: 12 }}>
-          <label style={{ color: '#ccc' }}>Zoom:</label>
-          <button onClick={() => setZoom(z => Math.max(0.2, +(z - 0.2).toFixed(2)))}>-</button>
-          <input type="range" min="0.2" max="3" step="0.1" value={zoom} onChange={(e) => setZoom(parseFloat(e.target.value))} />
-          <button onClick={() => setZoom(z => Math.min(5, +(z + 0.2).toFixed(2)))}>+</button>
-          <button onClick={() => { setZoom(1.8); setPanX(0); setPanY(0); centerDiagram(); }}>Reset</button>
+          <label style={{ color: '#ccc', fontWeight: 'bold' }}>Zoom:</label>
+          <button onClick={() => setZoom(z => Math.max(0.3, +(z - 0.1).toFixed(2)))} style={{ padding: '5px 15px', fontSize: '16px' }}>-</button>
+          <input type="range" min="0.3" max="2.5" step="0.1" value={zoom} onChange={(e) => setZoom(parseFloat(e.target.value))} style={{ width: '200px' }} />
+          <button onClick={() => setZoom(z => Math.min(2.5, +(z + 0.1).toFixed(2)))} style={{ padding: '5px 15px', fontSize: '16px' }}>+</button>
+          <span style={{ color: '#aaa', fontSize: '14px', minWidth: '50px' }}>{(zoom * 100).toFixed(0)}%</span>
+          <button onClick={() => { setZoom(1.0); centerDiagram(); }} style={{ padding: '5px 15px' }}>Reset Zoom</button>
         </div>
       )}
 
       {/* Scale controls for diagram */}
       {activeTab === 'diagram' && (
         <div style={{ display: 'flex', gap: 10, alignItems: 'center', marginBottom: 12 }}>
-          <label style={{ color: '#ccc' }}>Diagram Size:</label>
-          <button onClick={() => setDiagramScale(s => Math.max(0.5, +(s - 0.1).toFixed(2)))}>-</button>
-          <input type="range" min="0.5" max="3.0" step="0.1" value={diagramScale} onChange={(e) => setDiagramScale(parseFloat(e.target.value))} />
-          <button onClick={() => setDiagramScale(s => Math.min(3.0, +(s + 0.1).toFixed(2)))}>+</button>
-          <button onClick={() => setDiagramScale(1.5)}>Reset</button>
-          <span style={{ color: '#aaa', fontSize: '12px' }}>{(diagramScale * 100).toFixed(0)}%</span>
+          <label style={{ color: '#ccc', fontWeight: 'bold' }}>Diagram Size:</label>
+          <button onClick={() => setDiagramScale(s => Math.max(0.5, +(s - 0.1).toFixed(2)))} style={{ padding: '5px 15px', fontSize: '16px' }}>-</button>
+          <input type="range" min="0.5" max="3.0" step="0.1" value={diagramScale} onChange={(e) => setDiagramScale(parseFloat(e.target.value))} style={{ width: '200px' }} />
+          <button onClick={() => setDiagramScale(s => Math.min(3.0, +(s + 0.1).toFixed(2)))} style={{ padding: '5px 15px', fontSize: '16px' }}>+</button>
+          <span style={{ color: '#aaa', fontSize: '14px', minWidth: '50px' }}>{(diagramScale * 100).toFixed(0)}%</span>
+          <button onClick={() => setDiagramScale(1.0)} style={{ padding: '5px 15px' }}>Reset Size</button>
         </div>
       )}
 
@@ -269,10 +350,10 @@ const ResultsPage = () => {
           Diagram
         </button>
         <button 
-          className={`tab ${activeTab === 'summary' ? 'active' : ''}`}
-          onClick={() => setActiveTab('summary')}
+          className={`tab ${activeTab === 'analysis' ? 'active' : ''}`}
+          onClick={() => setActiveTab('analysis')}
         >
-          Summary
+          Analysis
         </button>
         <button 
           className={`tab ${activeTab === 'statistics' ? 'active' : ''}`}
@@ -295,12 +376,23 @@ const ResultsPage = () => {
           </div>
         )}
 
-        {activeTab === 'summary' && (
-          <div className="summary-container">
-            {summary ? (
-              <pre>{JSON.stringify(summary, null, 2)}</pre>
+        {activeTab === 'analysis' && (
+          <div className="analysis-container">
+            {trackBLoading ? (
+              <div className="loading-container">
+                <div className="spinner"></div>
+                <p>Summarizing with AI...</p>
+                <p style={{ fontSize: '14px', color: '#aaa', marginTop: '10px' }}>
+                  Track B analysis is running in the background. This may take a few moments.
+                </p>
+              </div>
+            ) : analysisData ? (
+              <div className="analysis-content">
+                <h3>Track B Analysis Results</h3>
+                <CollapsibleJSON data={analysisData} />
+              </div>
             ) : (
-              <p>No summary available</p>
+              <p>No analysis available. Track B may not have been executed yet.</p>
             )}
           </div>
         )}

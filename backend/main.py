@@ -13,7 +13,8 @@ from utils.logger import logger
 from utils.parser import save_json, format_metadata_for_display
 from llm.client import GeminiClient
 from tools import GitHubReader, LanguageDetector, ParseAst
-from agents.analyzer_agent import AnalyzerAgent
+from agents.analyzer_agent import DeterministicAnalyzerAgent
+
 from agents.mermaid_code_agent import MermaidCodeAgent
 
 OUTPUT_DIR = Path("./output")
@@ -77,6 +78,7 @@ def load_mermaid_file(file_path: Path) -> str:
     except IOError as e:
         logger.error(f"Error loading {file_path}: {e}")
         return None
+    
 async def main(repo_url: str, entry_points: list = None, output_file: str = None):
     """
     Main orchestration function with intelligent caching workflow.
@@ -201,7 +203,7 @@ async def main(repo_url: str, entry_points: list = None, output_file: str = None
             logger.info("Step 5: Generating architectural analysis...")
             
             # Initialize analyzer agent
-            analyzer = AnalyzerAgent(llm_client, output_dir=str(OUTPUT_DIR))
+            analyzer = DeterministicAnalyzerAgent(output_dir=str(OUTPUT_DIR))
             logger.info("Analyzer agent initialized")
             
             # Perform architectural analysis

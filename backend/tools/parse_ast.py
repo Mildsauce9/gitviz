@@ -238,6 +238,67 @@ class ParseAst:
         self.tools = tools
         self.function_call_graph = {}
         self.github_reader = tools.get('github_reader')
+    
+    @staticmethod
+    def remove_markdown_formatting(text: str) -> str:
+        """
+        Remove markdown code block formatting from text.
+        Handles various markdown formats like ```json, ```python, ```javascript, etc.
+        
+        Args:
+            text: Text that may contain markdown formatting
+            
+        Returns:
+            Clean text without markdown formatting
+        """
+        if not text:
+            return text
+        
+        # Remove markdown code blocks (```language...```)
+        # Pattern matches: ```language\n...``` or ```\n...```
+        import re
+        
+        # Remove opening markdown with language specifier
+        text = re.sub(r'^```[\w]*\n?', '', text.strip())
+        
+        # Remove closing markdown
+        text = re.sub(r'\n?```$', '', text.strip())
+        
+        # Remove inline code backticks if they wrap the entire content
+        if text.startswith('`') and text.endswith('`') and text.count('`') == 2:
+            text = text[1:-1]
+        
+        return text.strip()
+    
+    @staticmethod
+    def validate_and_clean_json_response(response: str) -> str:
+        """
+        Validate and clean JSON response from LLM by removing markdown formatting.
+        
+        Args:
+            response: Response text from LLM that should contain JSON
+            
+        Returns:
+            Clean JSON string
+            
+        Raises:
+            json.JSONDecodeError: If the cleaned text is not valid JSON
+        """
+        if not response:
+            raise json.JSONDecodeError("Empty response", "", 0)
+        
+        # Remove markdown formatting
+        cleaned = ParseAst.remove_markdown_formatting(response)
+        
+        # Validate it's valid JSON by attempting to parse
+        try:
+            json.loads(cleaned)
+            return cleaned
+        except json.JSONDecodeError as e:
+            # Log the error with context
+            logger.error(f"Invalid JSON after cleaning markdown: {e}")
+            logger.error(f"Cleaned text (first 500 chars): {cleaned[:500]}")
+            raise
         
     async def analyze_repository(
         self, 
@@ -258,6 +319,9 @@ class ParseAst:
         """
         if entry_points is None:
             entry_points = ["main.py", "app.py", "index.py", "index.js"]
+        
+        # Store callback for use in _analyze_file when LLM fallback is needed
+        self.progress_callback = progress_callback
         
         try:
             # Connect to GitHub repository
@@ -396,8 +460,19 @@ class ParseAst:
             logger.debug(f"Skipping file with unknown language: {file_path}")
             return None
         else:
-            # Use LLM for non-Python languages
+            # Use LLM for non-Python languages - notify via callback
             logger.debug(f"Using LLM fallback for {file_path} ({language})")
+            if hasattr(self, 'progress_callback') and self.progress_callback:
+                try:
+                    self.progress_callback(
+                        current=0,
+                        total=0,
+                        file_path=file_path,
+                        message=f"⚡ Using LLM for {file_path} ({language})"
+                    )
+                except Exception as e:
+                    logger.warning(f"Progress callback error for LLM fallback: {e}")
+            
             return await self._llm_fallback_parse(file_path, content, language)
     
     def _extract_classes(self, tree: ast.AST) -> List[EnhancedClassMetadata]:
@@ -788,9 +863,10 @@ class ParseAst:
                 logger.warning(f"[LLM FALLBACK] Empty response from LLM for {file_path}")
                 return None
             
-            # Parse LLM response
+            # Parse LLM response - clean markdown first
             try:
-                analysis = json.loads(response)
+                cleaned_response = self.validate_and_clean_json_response(response)
+                analysis = json.loads(cleaned_response)
                 logger.debug(f"[LLM FALLBACK] Successfully parsed JSON response")
             except json.JSONDecodeError as e:
                 logger.error(f"[LLM FALLBACK] JSON decode error for {file_path}: {e}")

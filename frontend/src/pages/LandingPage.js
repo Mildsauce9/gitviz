@@ -52,19 +52,60 @@ const LandingPage = () => {
     }
 
     setLoading(true);
+    let hasNavigated = false;  // Track if we've already navigated
     
     try {
       const result = await analyzeRepositoryStream(repoUrl, [], (data) => {
         console.log('[DEBUG] Stream data received:', data);
         
-        // STEP 1: Determine the stage FIRST before processing anything else
+        // STEP 1: Check if diagram is ready OR cached - navigate immediately
+        if ((data.status === 'diagram_ready' || data.status === 'cached') && data.result && !hasNavigated) {
+          console.log('[DEBUG] Diagram ready/cached! Navigating to results page...');
+          hasNavigated = true;
+          setLoading(false);
+          
+          // Navigate to results page with repository data
+          navigate('/results', { 
+            state: { 
+              repositoryId: data.result.repository_id,
+              owner: data.result.owner,
+              name: data.result.name,
+              trackBComplete: data.status === 'cached' ? true : false  // Cached means everything is done
+            } 
+          });
+          return;  // Don't process further updates on landing page
+        }
+        
+        // STEP 1.5: Check if complete status (fallback)
+        if (data.status === 'complete' && data.result && !hasNavigated) {
+          console.log('[DEBUG] Analysis complete! Navigating to results page...');
+          hasNavigated = true;
+          setLoading(false);
+          
+          navigate('/results', { 
+            state: { 
+              repositoryId: data.result.repository_id,
+              owner: data.result.owner,
+              name: data.result.name,
+              trackBComplete: true
+            } 
+          });
+          return;
+        }
+        
+        // Skip further processing if we've already navigated
+        if (hasNavigated) {
+          return;
+        }
+        
+        // STEP 2: Determine the stage FIRST before processing anything else
         let stageInfo = null;
         if (data.status?.includes('parsing')) {
           stageInfo = { number: 1, title: 'Parsing Repository Structure', type: 'parsing' };
         } else if (data.status?.includes('analyzing')) {
           stageInfo = { number: 2, title: 'Analyzing Architecture with AI', type: 'analyzing' };
-        } else if (data.status?.includes('diagram') || data.status?.includes('generating')) {
-          stageInfo = { number: 3, title: 'Generating Mermaid Diagram', type: 'diagram' };
+        } else if (data.status?.includes('diagram') || data.status?.includes('generating') || data.status?.includes('track')) {
+          stageInfo = { number: 3, title: 'Generating Diagram & Analysis', type: 'diagram' };
         }
         
         // Update stage if detected and different from current
@@ -78,7 +119,7 @@ const LandingPage = () => {
           }
         }
         
-        // STEP 2: Parse progress information (ONLY for parsing stage)
+        // STEP 3: Parse progress information (ONLY for parsing stage)
         if (data.progress && data.status?.includes('parsing')) {
           const current = data.progress.current || 0;
           const total = data.progress.total || 0;
@@ -91,7 +132,7 @@ const LandingPage = () => {
           setProgress({ current, total, file });
         }
         
-        // STEP 3: Add message to stage content display
+        // STEP 4: Add message to stage content display
         if (data.message) {
           console.log('[DEBUG] Adding message to stage content:', data.message);
           setStageContent(prev => {
@@ -103,14 +144,16 @@ const LandingPage = () => {
         }
       });
 
-      if (result) {
-        // Navigate to results page with repository data
+      // This will only be reached if stream completes without diagram_ready
+      // (shouldn't happen in normal flow, but handle gracefully)
+      if (result && !hasNavigated) {
         setTimeout(() => {
           navigate('/results', { 
             state: { 
               repositoryId: result.repository_id,
               owner: result.owner,
-              name: result.name
+              name: result.name,
+              trackBComplete: true
             } 
           });
         }, 500);
@@ -119,7 +162,9 @@ const LandingPage = () => {
       console.error('[DEBUG] Error:', err);
       setError(err.message || 'Failed to analyze repository. Please try again.');
     } finally {
-      setLoading(false);
+      if (!hasNavigated) {
+        setLoading(false);
+      }
     }
   };
 
