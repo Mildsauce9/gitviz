@@ -5,6 +5,7 @@ Uses Python AST for native Python files and LLM fallback for other languages
 """
 
 import ast
+import asyncio
 import json
 import logging
 from typing import Dict, List, Any, Optional, Tuple, Set
@@ -269,17 +270,31 @@ class ParseAst:
             total_files = len(files_to_analyze)
             logger.info(f"Found {total_files} code files to analyze")
             
+            # Send initial progress message with total count (like tqdm setup)
+            initial_message = f"Starting to parse repository: 0/{total_files}"
+            logger.info(initial_message)
+            if progress_callback:
+                try:
+                    progress_callback(0, total_files, "", initial_message)
+                except Exception as cb_err:
+                    logger.warning(f"Progress callback error: {cb_err}")
+            
             # Parse all files
             file_metadata_list = []
             for idx, file_path in tqdm.tqdm(enumerate(files_to_analyze, 1), total=total_files, desc="Parsing files"):
-                logger.info(f"Analyzing file {idx}/{total_files}: {file_path}")
+                # Format progress message for frontend consumption (like tqdm: current/total)
+                progress_message = f"Parsing {file_path} ({idx}/{total_files})"
+                logger.info(progress_message)
                 
                 # Call progress callback if provided
                 if progress_callback:
                     try:
-                        progress_callback(idx, total_files, file_path)
+                        progress_callback(idx, total_files, file_path, progress_message)
                     except Exception as cb_err:
                         logger.warning(f"Progress callback error: {cb_err}")
+                
+                # Yield control to event loop for SSE streaming
+                await asyncio.sleep(0)
                 
                 metadata = await self._analyze_file(file_path)
                 if metadata:
@@ -321,6 +336,19 @@ class ParseAst:
         Returns:
             FileMetadata object or None if analysis fails
         """
+        # Skip certain non-code files
+        skip_patterns = [
+            '.json', '.yaml', '.yml', '.toml', '.cfg', '.conf', '.ini',
+            '.txt', '.md', '.rst', '.csv', '.xml', '.html', '.css',
+            'LICENSE', 'README', '.gitignore', '.dockerignore'
+        ]
+        
+        # Check if file should be skipped
+        for pattern in skip_patterns:
+            if file_path.endswith(pattern) or file_path.endswith(pattern.upper()):
+                logger.debug(f"Skipping non-code file: {file_path}")
+                return None
+        
         # Tool call: read file from GitHub
         try:
             content = await self.github_reader.read(file_path)
@@ -363,8 +391,13 @@ class ParseAst:
                 functions=functions,
                 flow=flow
             )
+        elif language == "unknown":
+            # Skip unknown language files
+            logger.debug(f"Skipping file with unknown language: {file_path}")
+            return None
         else:
             # Use LLM for non-Python languages
+            logger.debug(f"Using LLM fallback for {file_path} ({language})")
             return await self._llm_fallback_parse(file_path, content, language)
     
     def _extract_classes(self, tree: ast.AST) -> List[EnhancedClassMetadata]:
@@ -743,37 +776,64 @@ class ParseAst:
         """
         
         try:
+            logger.debug(f"[LLM FALLBACK] Starting LLM parse for {file_path} ({language})")
             response = await self.llm.chat_completion(
                 messages=[{"role": "user", "content": prompt}],
                 response_format={"type": "json_object"}
             )
             
+            logger.debug(f"[LLM FALLBACK] Received response: {response[:200] if response else 'None'}")
+            
+            if not response:
+                logger.warning(f"[LLM FALLBACK] Empty response from LLM for {file_path}")
+                return None
+            
             # Parse LLM response
-            analysis = json.loads(response)
+            try:
+                analysis = json.loads(response)
+                logger.debug(f"[LLM FALLBACK] Successfully parsed JSON response")
+            except json.JSONDecodeError as e:
+                logger.error(f"[LLM FALLBACK] JSON decode error for {file_path}: {e}")
+                logger.error(f"[LLM FALLBACK] Response was: {response[:500]}")
+                return None
             
             # Convert to enhanced metadata
             functions = []
             for f in analysis.get("functions", []):
-                params = [ParameterMetadata(name=p) for p in f.get("params", [])]
-                calls = [{"name": c} for c in f.get("calls", [])]
-                functions.append(EnhancedFunctionMetadata(
-                    name=f.get("name", ""),
-                    params=params,
-                    calls=calls
-                ))
+                try:
+                    params = [ParameterMetadata(name=p) for p in f.get("params", [])]
+                    calls = [{"name": c} for c in f.get("calls", [])]
+                    functions.append(EnhancedFunctionMetadata(
+                        name=f.get("name", ""),
+                        params=params,
+                        calls=calls
+                    ))
+                except Exception as func_err:
+                    logger.warning(f"[LLM FALLBACK] Error parsing function {f.get('name')}: {func_err}")
+                    continue
             
             classes = []
             for c in analysis.get("classes", []):
-                methods = [MethodMetadata(name=m) for m in c.get("methods", [])]
-                classes.append(EnhancedClassMetadata(
-                    name=c.get("name", ""),
-                    methods=methods
-                ))
+                try:
+                    methods = [MethodMetadata(name=m) for m in c.get("methods", [])]
+                    classes.append(EnhancedClassMetadata(
+                        name=c.get("name", ""),
+                        methods=methods
+                    ))
+                except Exception as class_err:
+                    logger.warning(f"[LLM FALLBACK] Error parsing class {c.get('name')}: {class_err}")
+                    continue
             
             # Convert imports to ImportInfo
             imports = []
             for imp in analysis.get("dependencies", {}).get("imports", []):
-                imports.append(ImportInfo(name=imp, import_type="regular"))
+                try:
+                    imports.append(ImportInfo(name=imp, import_type="regular"))
+                except Exception as imp_err:
+                    logger.warning(f"[LLM FALLBACK] Error parsing import {imp}: {imp_err}")
+                    continue
+            
+            logger.info(f"[LLM FALLBACK] Successfully parsed {file_path}: {len(functions)} functions, {len(classes)} classes, {len(imports)} imports")
             
             return FileMetadata(
                 path=file_path,
@@ -785,7 +845,7 @@ class ParseAst:
                 flow={"start": None, "execution_graph": []}
             )
         except Exception as e:
-            logger.warning(f"LLM fallback parse failed for {file_path}: {e}")
+            logger.error(f"[LLM FALLBACK] Failed to parse {file_path} ({language}): {type(e).__name__}: {e}")
             return None
     
     # ============ NEW EXTRACTION METHODS FOR GAP FIXES ============

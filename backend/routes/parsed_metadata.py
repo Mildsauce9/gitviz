@@ -102,11 +102,15 @@ async def get_parsed_metadata_statistics(
         
         file_count = await service.get_file_count(repository_id)
         function_count = await service.get_function_count(repository_id)
+        class_count = await service.get_class_count(repository_id)
+        import_count = await service.get_import_count(repository_id)
         
         return {
             "repository_id": repository_id,
             "total_files": file_count,
-            "total_functions": function_count
+            "total_functions": function_count,
+            "total_classes": class_count,
+            "total_imports": import_count
         }
         
     except Exception as e:

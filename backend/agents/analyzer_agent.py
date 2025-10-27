@@ -102,8 +102,18 @@ class AnalyzerAgent:
             try:
                 output = self._extract_json_from_response(response)
             except (json.JSONDecodeError, ValueError) as e:
-                logger.error(f"LLM response was not valid JSON: {response[:200]}")
-                raise ValueError(f"LLM response could not be parsed as JSON: {e}")
+                logger.error(f"LLM response was not valid JSON: {response[:500]}")
+                # Create a fallback response instead of crashing
+                logger.warning(f"Using fallback response due to JSON parse error: {e}")
+                output = self._create_fallback_analysis(
+                    repo_name=repo_name,
+                    repo_owner=repo_owner,
+                    files=files,
+                    primary_language=primary_language,
+                    detected_frameworks=detected_frameworks
+                )
+                if stream_callback:
+                    stream_callback("  ⚠ Warning: LLM response parse error, using fallback analysis")
             
             logger.info(f"Analysis complete for {repo_owner}/{repo_name}")
             await self._save_analysis(repo_name, repo_owner, output)
@@ -118,6 +128,46 @@ class AnalyzerAgent:
             if stream_callback:
                 stream_callback(f"  ✗ Error: {str(e)}")
             raise
+    
+    def _create_fallback_analysis(self, repo_name: str, repo_owner: str, files: list, primary_language: str, detected_frameworks: list) -> Dict[str, Any]:
+        """
+        Create a fallback analysis when LLM response fails to parse
+        Provides basic analysis structure to keep pipeline working
+        """
+        logger.info(f"Creating fallback analysis for {repo_owner}/{repo_name}")
+        
+        total_functions = sum(len(f.get("functions", [])) for f in files)
+        total_classes = sum(len(f.get("classes", [])) for f in files)
+        total_imports = sum(len(f.get("dependencies", [])) for f in files)
+        
+        return {
+            "analysis_metadata": {
+                "confidence": "low",
+                "warnings": ["LLM response parsing failed, using automated analysis"],
+                "method": "fallback"
+            },
+            "repository": {
+                "name": repo_name,
+                "owner": repo_owner,
+                "type": "unknown",
+                "type_confidence": 0.0,
+                "primary_languages": [primary_language],
+                "detected_frameworks": detected_frameworks,
+                "purpose": "Repository analysis (LLM unavailable)",
+                "architecture_pattern": "unknown"
+            },
+            "components": [],
+            "component_file_mapping": {},
+            "data_flows": [],
+            "external_dependencies": [],
+            "statistics": {
+                "total_files": len(files),
+                "total_functions": total_functions,
+                "total_classes": total_classes,
+                "total_imports": total_imports,
+                "estimated_loc": sum(f.get("size_bytes", 0) // 40 for f in files)  # Rough estimate
+            }
+        }
     
     def _extract_json_from_response(self, response: str) -> Dict[str, Any]:
         """

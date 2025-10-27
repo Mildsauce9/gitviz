@@ -2,10 +2,11 @@
   background: #222;
   color: #fff;
   padding: 2rem;
-  border-radius: 8px;
-  box-shadow: 0 4px 6px rgba(0, 0, 0, 0.1);
-  max-width: 1400px;
-  margin: 20px auto;
+  border-radius: 0;
+  box-shadow: none;
+  width: 100%;
+  min-height: 100vh;
+  margin: 0;
 }
 
 .results-header {
@@ -98,7 +99,23 @@
   padding: 20px;
   border-radius: 8px;
   box-shadow: 0 2px 4px rgba(0,0,0,0.3);
-  overflow-x: auto;
+  overflow: auto;
+  height: 70vh;
+  min-height: 500px;
+  display: flex;
+  align-items: flex-start;
+  justify-content: flex-start;
+  position: relative;
+}
+
+.mermaid-wrapper {
+  display: inline-flex;
+  align-items: flex-start;
+  justify-content: flex-start;
+  transform-origin: 0 0;
+  transition: transform 0.2s ease-out;
+  padding: 20px;
+  min-width: min-content;
 }
 
 .mermaid {
@@ -107,11 +124,83 @@
   padding: 2rem;
   border-radius: 8px;
   box-shadow: 0 4px 6px rgba(0, 0, 0, 0.1);
-  display: flex;
-  justify-content: center;
-  align-items: center;
-  min-height: 300px;
-  overflow-x: auto;
+  display: inline-block;
+  width: max-content;
+}
+
+.mermaid svg {
+  max-width: none;
+  height: auto;
+  display: block;
+  transform-origin: 0 0;
+}
+
+/* Increase all text in mermaid diagrams */
+.mermaid text {
+  font-size: 34px !important;
+  font-weight: 500 !important;
+}
+
+/* Increase node sizes */
+.mermaid .node {
+  font-size: 34px !important;
+}
+
+.mermaid .nodeLabel {
+  font-size: 34px !important;
+  font-weight: 500 !important;
+}
+
+/* Increase edge text/labels */
+.mermaid .edgeLabel {
+  font-size: 32px !important;
+  font-weight: 500 !important;
+}
+
+.mermaid .edgePath {
+  stroke-width: 3px !important;
+}
+
+.mermaid path {
+  stroke-width: 3px !important;
+}
+
+/* Increase marker sizes (arrows, circles) */
+.mermaid marker {
+  stroke-width: 2px !important;
+}
+
+.mermaid circle {
+  stroke-width: 2px !important;
+}
+
+.mermaid rect {
+  stroke-width: 2px !important;
+}
+
+/* Flowchart specific styling */
+.mermaid .flowchart-v2 text {
+  font-size: 34px !important;
+  font-weight: 600 !important;
+}
+
+.mermaid .flowchart-v2 .node {
+  font-size: 34px !important;
+}
+
+/* Class diagram styling */
+.mermaid .classLabel text {
+  font-size: 34px !important;
+  font-weight: 600 !important;
+}
+
+/* Sequence diagram styling */
+.mermaid .sequenceNumber {
+  font-size: 32px !important;
+}
+
+.mermaid .actor {
+  stroke-width: 2px !important;
 }
 
 .summary-container,
@@ -120,6 +209,7 @@
   padding: 20px;
   border-radius: 8px;
   box-shadow: 0 2px 4px rgba(0,0,0,0.3);
+  min-height: 400px;
 }
 
 .summary-container pre {
@@ -130,6 +220,8 @@
   font-size: 14px;
   color: #fff;
   border: 1px solid #444;
+  max-height: 600px;
+  overflow-y: auto;
 }
 
 .stats-grid {

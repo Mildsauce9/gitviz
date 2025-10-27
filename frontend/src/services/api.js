@@ -64,32 +64,45 @@ export const analyzeRepositoryStream = async (githubUrl, entryPoints = [], onPro
     const decoder = new TextDecoder();
 
     let result = null;
+    let buffer = ''; // Buffer for incomplete SSE messages
 
     while (true) {
       const { done, value } = await reader.read();
       
       if (done) break;
 
-      const chunk = decoder.decode(value);
-      const lines = chunk.split('\n');
+      // Accumulate chunks in buffer
+      buffer += decoder.decode(value, { stream: true });
+      
+      // Process complete lines
+      const lines = buffer.split('\n');
+      buffer = lines.pop() || ''; // Keep incomplete line in buffer
 
       for (const line of lines) {
         if (line.startsWith('data: ')) {
-          const data = JSON.parse(line.substring(6));
-          
-          // Call progress callback
-          if (onProgress) {
-            onProgress(data);
-          }
+          try {
+            const jsonStr = line.substring(6).trim();
+            if (jsonStr) {
+              const data = JSON.parse(jsonStr);
+              
+              // Call progress callback
+              if (onProgress) {
+                onProgress(data);
+              }
 
-          // Check if complete
-          if (data.status === 'complete' && data.result) {
-            result = data.result;
-          }
+              // Check if complete
+              if (data.status === 'complete' && data.result) {
+                result = data.result;
+              }
 
-          // Check for error
-          if (data.error) {
-            throw new Error(data.error);
+              // Check for error
+              if (data.error) {
+                throw new Error(data.error);
+              }
+            }
+          } catch (parseError) {
+            console.warn('Failed to parse SSE line:', line, parseError);
+            // Continue to next line
           }
         }
       }

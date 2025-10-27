@@ -81,3 +81,7 @@ mongodb_data/
 .coverage
 htmlcov/
 .tox/
+
+# Outputs 
+output/
+debug_output/

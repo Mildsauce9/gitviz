@@ -2,11 +2,15 @@
   background: #222;
   color: #fff;
   padding: 2rem;
-  border-radius: 8px;
-  box-shadow: 0 4px 6px rgba(0, 0, 0, 0.1);
+  border-radius: 0;
+  box-shadow: none;
   text-align: center;
-  max-width: 800px;
-  margin: 20px auto;
+  width: 100%;
+  min-height: 100vh;
+  margin: 0;
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
 }
 
 .repo-input-form {
@@ -109,103 +113,104 @@
   color: #4CAF50;
 }
 
-/* Progress Stream Styles */
+/* Progress Container - Large rectangular box */
 .progress-container {
-  margin-top: 30px;
-  padding: 20px;
-  background: rgba(76, 175, 80, 0.05);
-  border: 2px solid rgba(76, 175, 80, 0.3);
+  margin-top: 40px;
+  padding: 0;
+  background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
   border-radius: 12px;
-  max-height: 400px;
+  box-shadow: 0 10px 40px rgba(102, 126, 234, 0.3);
+  min-height: 350px;
+  width: 100%;
+  display: flex;
+  flex-direction: column;
   overflow: hidden;
+  animation: slideInUp 0.4s ease-out;
 }
 
-.progress-header {
-  display: flex;
-  align-items: center;
-  gap: 12px;
-  margin-bottom: 15px;
-  padding-bottom: 12px;
-  border-bottom: 1px solid rgba(76, 175, 80, 0.2);
+@keyframes slideInUp {
+  from {
+    opacity: 0;
+    transform: translateY(20px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
 }
 
-.progress-header h3 {
+/* Stage Header - Non-LLM step indicator */
+.stage-header {
+  background: rgba(0, 0, 0, 0.2);
+  padding: 20px 30px;
+  border-bottom: 2px solid rgba(255, 255, 255, 0.2);
+}
+
+.stage-number {
+  display: inline-block;
+  font-size: 12px;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 1px;
+  color: rgba(255, 255, 255, 0.7);
+  margin-bottom: 8px;
+}
+
+.stage-title {
   margin: 0;
-  font-size: 18px;
-  color: #4CAF50;
+  font-size: 24px;
+  font-weight: 700;
+  color: white;
+  letter-spacing: 0.5px;
 }
 
-.spinner-small {
-  width: 20px;
-  height: 20px;
-  border: 3px solid rgba(76, 175, 80, 0.2);
-  border-top: 3px solid #4CAF50;
-  border-radius: 50%;
-  animation: spin 1s linear infinite;
-}
-
-.progress-stream {
-  max-height: 250px;
+/* Stage Content - LLM explanation and progress */
+.stage-content {
+  flex: 1;
+  padding: 30px;
   overflow-y: auto;
-  padding: 10px 0;
-  font-family: 'Monaco', 'Menlo', 'Courier New', monospace;
-  font-size: 14px;
-}
-
-.progress-stream::-webkit-scrollbar {
-  width: 8px;
-}
-
-.progress-stream::-webkit-scrollbar-track {
-  background: rgba(255, 255, 255, 0.05);
-  border-radius: 4px;
-}
-
-.progress-stream::-webkit-scrollbar-thumb {
-  background: rgba(76, 175, 80, 0.3);
-  border-radius: 4px;
-}
-
-.progress-stream::-webkit-scrollbar-thumb:hover {
-  background: rgba(76, 175, 80, 0.5);
-}
-
-.progress-item {
-  padding: 8px 12px;
-  margin: 4px 0;
-  background: rgba(255, 255, 255, 0.03);
-  border-left: 3px solid rgba(76, 175, 80, 0.3);
-  border-radius: 4px;
-  color: #ccc;
-  transition: all 0.3s ease;
-  animation: slideIn 0.3s ease;
-}
-
-.progress-item.active {
-  background: rgba(76, 175, 80, 0.1);
-  border-left-color: #4CAF50;
-  color: #4CAF50;
-  font-weight: 500;
-}
-
-.current-status {
-  margin-top: 15px;
-  padding: 12px 15px;
-  background: rgba(76, 175, 80, 0.1);
-  border-radius: 8px;
   display: flex;
-  align-items: center;
-  gap: 10px;
-  color: #4CAF50;
-  font-weight: 500;
+  flex-direction: column;
+  justify-content: flex-start;
+  gap: 12px;
 }
 
-.status-indicator {
-  font-size: 18px;
-  animation: pulse 1.5s ease-in-out infinite;
+.stage-content::-webkit-scrollbar {
+  width: 6px;
 }
 
-@keyframes slideIn {
+.stage-content::-webkit-scrollbar-track {
+  background: rgba(255, 255, 255, 0.05);
+}
+
+.stage-content::-webkit-scrollbar-thumb {
+  background: rgba(255, 255, 255, 0.3);
+  border-radius: 10px;
+}
+
+.stage-content::-webkit-scrollbar-thumb:hover {
+  background: rgba(255, 255, 255, 0.5);
+}
+
+.content-text {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.content-line {
+  padding: 12px;
+  background: rgba(255, 255, 255, 0.1);
+  border-radius: 8px;
+  color: white;
+  font-size: 14px;
+  line-height: 1.5;
+  backdrop-filter: blur(10px);
+  border: 1px solid rgba(255, 255, 255, 0.2);
+  animation: fadeInMessage 0.3s ease-out;
+}
+
+@keyframes fadeInMessage {
   from {
     opacity: 0;
     transform: translateX(-10px);
@@ -216,11 +221,82 @@
   }
 }
 
-@keyframes pulse {
-  0%, 100% {
-    opacity: 1;
+.loading-state {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  justify-content: center;
+}
+
+/* Progress Initializing */
+.progress-initializing {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  flex: 1;
+  gap: 20px;
+}
+
+.progress-initializing p {
+  color: white;
+  font-size: 16px;
+  margin: 0;
+}
+
+/* Small spinner for inline loading state */
+.spinner-small {
+  display: inline-block;
+  width: 16px;
+  height: 16px;
+  border: 2px solid rgba(255, 255, 255, 0.3);
+  border-top: 2px solid white;
+  border-radius: 50%;
+  animation: spin 0.8s linear infinite;
+}
+
+/* Medium spinner for initializing state */
+.spinner-medium {
+  width: 50px;
+  height: 50px;
+  border: 3px solid rgba(255, 255, 255, 0.2);
+  border-top: 3px solid white;
+  border-radius: 50%;
+  animation: spin 0.8s linear infinite;
+}
+
+@keyframes spin {
+  0% { transform: rotate(0deg); }
+  100% { transform: rotate(360deg); }
+}
+
+/* Responsive adjustments */
+@media (max-width: 768px) {
+  .progress-container {
+    min-height: 300px;
   }
-  50% {
-    opacity: 0.5;
+
+  .stage-header {
+    padding: 15px 20px;
+  }
+
+  .stage-title {
+    font-size: 18px;
+  }
+
+  .stage-content {
+    padding: 20px;
+  }
+
+  .input-group {
+    flex-direction: column;
+  }
+
+  .repo-input {
+    min-width: 100%;
+  }
+
+  .analyze-button {
+    width: 100%;
   }
 }

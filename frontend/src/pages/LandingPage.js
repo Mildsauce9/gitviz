@@ -1,21 +1,50 @@
-import React, { useState } from 'react';
+import React, { useState, useEffect } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { analyzeRepositoryStream } from '../services/api';
+import ProgressBar from '../components/ProgressBar';
 import './LandingPage.css';
 
 const LandingPage = () => {
   const [repoUrl, setRepoUrl] = useState('');
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
-  const [progress, setProgress] = useState([]);
-  const [currentStatus, setCurrentStatus] = useState('');
+  const [currentStage, setCurrentStage] = useState(null);
+  const [stageContent, setStageContent] = useState('');
+  const [progress, setProgress] = useState({ current: 0, total: 0, file: '' });
   const navigate = useNavigate();
+
+  // Map status to stage info
+  const getStageInfo = (status) => {
+    if (!status) return null;
+    
+    if (status.includes('parsing') || status === 'url_parsed') {
+      return { 
+        number: 1, 
+        title: 'Parsing Repository Structure',
+        type: 'parsing'
+      };
+    } else if (status.includes('analyzing')) {
+      return { 
+        number: 2, 
+        title: 'Analyzing Architecture with AI',
+        type: 'analyzing'
+      };
+    } else if (status.includes('diagram') || status.includes('generating')) {
+      return { 
+        number: 3, 
+        title: 'Generating Mermaid Diagram',
+        type: 'diagram'
+      };
+    }
+    return null;
+  };
 
   const handleSubmit = async (e) => {
     e.preventDefault();
     setError('');
-    setProgress([]);
-    setCurrentStatus('');
+    setStageContent('');
+    setCurrentStage(null);
+    setProgress({ current: 0, total: 0, file: '' });
     
     if (!repoUrl.trim()) {
       setError('Please enter a GitHub repository URL');
@@ -26,24 +55,68 @@ const LandingPage = () => {
     
     try {
       const result = await analyzeRepositoryStream(repoUrl, [], (data) => {
-        // Handle progress updates
+        console.log('[DEBUG] Stream data received:', data);
+        
+        // STEP 1: Determine the stage FIRST before processing anything else
+        let stageInfo = null;
+        if (data.status?.includes('parsing')) {
+          stageInfo = { number: 1, title: 'Parsing Repository Structure', type: 'parsing' };
+        } else if (data.status?.includes('analyzing')) {
+          stageInfo = { number: 2, title: 'Analyzing Architecture with AI', type: 'analyzing' };
+        } else if (data.status?.includes('diagram') || data.status?.includes('generating')) {
+          stageInfo = { number: 3, title: 'Generating Mermaid Diagram', type: 'diagram' };
+        }
+        
+        // Update stage if detected and different from current
+        if (stageInfo && (!currentStage || currentStage.type !== stageInfo.type)) {
+          console.log('[DEBUG] Stage changed to:', stageInfo);
+          setCurrentStage(stageInfo);
+          setStageContent('');
+          // Reset progress when moving to a NEW stage (not same stage)
+          if (currentStage && stageInfo.type !== currentStage.type) {
+            setProgress({ current: 0, total: 0, file: '' });
+          }
+        }
+        
+        // STEP 2: Parse progress information (ONLY for parsing stage)
+        if (data.progress && data.status?.includes('parsing')) {
+          const current = data.progress.current || 0;
+          const total = data.progress.total || 0;
+          
+          // Extract file name from message
+          const fileMatch = data.message?.match(/Parsing\s+([^\s]+)\s+\(/);
+          const file = fileMatch ? fileMatch[1] : '';
+          
+          console.log('[DEBUG] Progress update:', { current, total, file });
+          setProgress({ current, total, file });
+        }
+        
+        // STEP 3: Add message to stage content display
         if (data.message) {
-          setProgress(prev => [...prev, data.message]);
-          setCurrentStatus(data.message);
+          console.log('[DEBUG] Adding message to stage content:', data.message);
+          setStageContent(prev => {
+            if (prev === '') {
+              return data.message;
+            }
+            return prev + '\n' + data.message;
+          });
         }
       });
 
       if (result) {
         // Navigate to results page with repository data
-        navigate('/results', { 
-          state: { 
-            repositoryId: result.repository_id,
-            owner: result.owner,
-            name: result.name
-          } 
-        });
+        setTimeout(() => {
+          navigate('/results', { 
+            state: { 
+              repositoryId: result.repository_id,
+              owner: result.owner,
+              name: result.name
+            } 
+          });
+        }, 500);
       }
     } catch (err) {
+      console.error('[DEBUG] Error:', err);
       setError(err.message || 'Failed to analyze repository. Please try again.');
     } finally {
       setLoading(false);
@@ -76,26 +149,58 @@ const LandingPage = () => {
         {error && <div className="error-message">{error}</div>}
       </form>
 
-      {/* Progress stream display */}
-      {loading && progress.length > 0 && (
+      {/* Progress stream display - Large rectangular box */}
+      {loading && (
         <div className="progress-container">
-          <div className="progress-header">
-            <div className="spinner-small"></div>
-            <h3>Analysis in Progress</h3>
-          </div>
-          <div className="progress-stream">
-            {progress.map((message, index) => (
-              <div 
-                key={index} 
-                className={`progress-item ${index === progress.length - 1 ? 'active' : ''}`}
-              >
-                {message}
+          {currentStage && (
+            <>
+              <div className="stage-header">
+                <span className="stage-number">Step {currentStage.number}/3</span>
+                <h3 className="stage-title">{currentStage.title}</h3>
               </div>
-            ))}
-          </div>
-          {currentStatus && (
-            <div className="current-status">
-              <span className="status-indicator">●</span> {currentStatus}
+              
+              {/* Progress Bar - ONLY show during parsing stage (stage 1) */}
+              {currentStage.type === 'parsing' && (
+                <div style={{ padding: '0 30px', marginBottom: '20px' }}>
+                  {progress.total > 0 ? (
+                    <ProgressBar
+                      current={progress.current}
+                      total={progress.total}
+                      label="Parsing Files"
+                      currentFile={progress.file}
+                      animated={true}
+                    />
+                  ) : (
+                    <div className="progress-initializing" style={{ padding: '20px', textAlign: 'center' }}>
+                      <div className="spinner-small"></div>
+                      <p>Discovering files...</p>
+                    </div>
+                  )}
+                </div>
+              )}
+              
+              <div className="stage-content">
+                {stageContent ? (
+                  <div className="content-text">
+                    {stageContent.split('\n').map((line, idx) => (
+                      <div key={idx} className="content-line">
+                        {line}
+                      </div>
+                    ))}
+                  </div>
+                ) : (
+                  <div className="content-line loading-state">
+                    <span className="spinner-small"></span>
+                    Processing...
+                  </div>
+                )}
+              </div>
+            </>
+          )}
+          {!currentStage && (
+            <div className="progress-initializing">
+              <div className="spinner-medium"></div>
+              <p>Starting analysis...</p>
             </div>
           )}
         </div>

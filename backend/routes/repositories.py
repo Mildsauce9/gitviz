@@ -147,48 +147,84 @@ async def analyze_repository_stream(
             parser = ParseAst(llm_client=llm_client, tools=tools)
             
             yield f"data: {json.dumps({'status': 'parsing_progress', 'message': '  → Connecting to GitHub...'})}\n\n"
-            await asyncio.sleep(0.1)
+            await asyncio.sleep(0.05)
             
-            # Create progress tracking
-            parse_progress = {'current': 0, 'total': 0, 'last_file': ''}
+            # Create an asyncio Queue for SSE streaming from callback
+            progress_queue = asyncio.Queue()
+            parse_result_queue = asyncio.Queue()
             
-            def on_file_parsed(current, total, file_path):
-                """Synchronous callback for file parsing progress"""
-                parse_progress['current'] = current
-                parse_progress['total'] = total
-                parse_progress['last_file'] = file_path
+            def on_file_parsed(current, total, file_path, progress_message):
+                """Synchronous callback for file parsing progress - pushes to queue"""
+                logger.info(f"[CALLBACK] Progress: {current}/{total} - {file_path[:50]}")
+                # Put progress update into queue (non-blocking, no await needed)
+                try:
+                    progress_queue.put_nowait({
+                        'current': current,
+                        'total': total,
+                        'file_path': file_path,
+                        'message': progress_message
+                    })
+                    logger.debug(f"[CALLBACK] Successfully queued progress update")
+                except Exception as e:
+                    logger.error(f"[CALLBACK ERROR] Failed to queue progress: {e}")
             
-            # Start parsing (this will block but callback will update parse_progress)
-            import concurrent.futures
-            loop = asyncio.get_event_loop()
-            
-            # Run parsing in background while streaming progress
-            parse_task = loop.create_task(
-                parser.analyze_repository(
-                    repo_url=github_url,
-                    entry_points=request.get("entry_points", ["main.py", "app.py", "index.py", "index.js"]),
-                    progress_callback=on_file_parsed
-                )
+            # Create the parsing coroutine
+            parse_coro = parser.analyze_repository(
+                repo_url=github_url,
+                entry_points=request.get("entry_points", ["main.py", "app.py", "index.py", "index.js"]),
+                progress_callback=on_file_parsed
             )
             
-            # Stream progress while parsing is happening
-            last_current = 0
-            while not parse_task.done():
-                await asyncio.sleep(0.5)  # Check every 500ms
-                if parse_progress['current'] > last_current:
-                    current = parse_progress['current']
-                    total = parse_progress['total']
-                    file_path = parse_progress['last_file']
+            async def run_parse_and_queue():
+                """Run the parsing and put result in queue"""
+                try:
+                    result = await parse_coro
+                    await parse_result_queue.put(('result', result))
+                    # Signal end of progress updates
+                    await progress_queue.put(None)
+                except Exception as e:
+                    await parse_result_queue.put(('error', e))
+                    await progress_queue.put(None)
+            
+            # Schedule the parsing task
+            parse_task = asyncio.create_task(run_parse_and_queue())
+            
+            # Stream progress updates from queue as SSE events
+            logger.info("[SSE] Starting to stream parsing progress...")
+            while True:
+                try:
+                    # Wait for progress update with timeout
+                    progress_data = await asyncio.wait_for(progress_queue.get(), timeout=0.5)
+                    
+                    # None signals end of progress updates
+                    if progress_data is None:
+                        logger.info("[SSE] Progress streaming complete")
+                        break
+                    
+                    # Send progress update as SSE
+                    current = progress_data['current']
+                    total = progress_data['total']
+                    message = progress_data['message']
                     progress_pct = int((current / total) * 100) if total > 0 else 0
                     
-                    # Get just the filename for cleaner display
-                    filename = file_path.split('/')[-1] if '/' in file_path else file_path
+                    logger.info(f"[SSE SEND] {current}/{total} ({progress_pct}%) - {message[:50]}")
+                    yield f"data: {json.dumps({'status': 'parsing_file', 'message': message, 'progress': {'current': current, 'total': total, 'percentage': progress_pct}})}\n\n"
                     
-                    yield f"data: {json.dumps({'status': 'parsing_file', 'message': f'  → [{current}/{total}] {filename}', 'progress': {'current': current, 'total': total, 'percentage': progress_pct}})}\n\n"
-                    last_current = current
+                except asyncio.TimeoutError:
+                    # No update received, continue waiting
+                    if parse_task.done():
+                        logger.debug("[SSE] Parse task done, breaking")
+                        break
+                    continue
+                except Exception as e:
+                    logger.error(f"[SSE ERROR] {e}")
+                    break
             
-            # Get the result
-            parsed_data = await parse_task
+            # Get the result from queue
+            result_type, result_data = await parse_result_queue.get()
+            if result_type == 'error':
+                raise result_data
+            parsed_data = result_data
             
             total_files = len(parsed_data.get("files", []))
             yield f"data: {json.dumps({'status': 'parsing_complete', 'message': f'  ✓ Analyzed {total_files} files'})}\n\n"
@@ -219,7 +255,7 @@ async def analyze_repository_stream(
             analyzer_messages = []
             
             # Start analysis task
-            analysis_task = loop.create_task(
+            analysis_task = asyncio.create_task(
                 analyzer.analyze(
                     parsed_metadata=parsed_data,
                     repo_name=name,
@@ -260,7 +296,7 @@ async def analyze_repository_stream(
             mermaid_messages = []
             
             # Start mermaid generation task
-            mermaid_task = loop.create_task(
+            mermaid_task = asyncio.create_task(
                 mermaid_agent.generate_diagram(
                     analysis_output=analysis_output,
                     repo_name=name,

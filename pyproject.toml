@@ -5,11 +5,7 @@ description = "GitHub repository visualization tool using AI-powered analysis"
 authors = ["Kailash R <your.email@example.com>"]
 readme = "README.md"
 packages = [
-    { include = "agents" },
-    { include = "llm" },
-    { include = "tools" },
-    { include = "utils" },
-    { include = "tests" }
+    { include = "backend" },
 ]
 
 [tool.poetry.dependencies]

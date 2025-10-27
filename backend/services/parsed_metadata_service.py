@@ -130,3 +130,47 @@ class ParsedMetadataService(BaseService):
         except Exception as e:
             logger.error(f"Error getting function count for {repository_id}: {e}")
             raise
+
+    async def get_class_count(self, repository_id: str) -> int:
+        """
+        Get total class count for a repository
+        
+        Args:
+            repository_id: Repository ID
+            
+        Returns:
+            Total number of classes
+        """
+        try:
+            metadata = await self.get_parsed_metadata(repository_id)
+            if metadata:
+                total_classes = 0
+                for file_info in metadata.get("files", []):
+                    total_classes += len(file_info.get("classes", []))
+                return total_classes
+            return 0
+        except Exception as e:
+            logger.error(f"Error getting class count for {repository_id}: {e}")
+            raise
+
+    async def get_import_count(self, repository_id: str) -> int:
+        """
+        Get total import count for a repository
+        
+        Args:
+            repository_id: Repository ID
+            
+        Returns:
+            Total number of imports/dependencies
+        """
+        try:
+            metadata = await self.get_parsed_metadata(repository_id)
+            if metadata:
+                total_imports = 0
+                for file_info in metadata.get("files", []):
+                    total_imports += len(file_info.get("dependencies", []))
+                return total_imports
+            return 0
+        except Exception as e:
+            logger.error(f"Error getting import count for {repository_id}: {e}")
+            raise

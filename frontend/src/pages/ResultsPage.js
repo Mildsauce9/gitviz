@@ -8,6 +8,7 @@ const ResultsPage = () => {
   const location = useLocation();
   const navigate = useNavigate();
   const mermaidRef = useRef(null);
+  const renderCounterRef = useRef(0);
   
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
@@ -15,15 +16,57 @@ const ResultsPage = () => {
   const [summary, setSummary] = useState(null);
   const [statistics, setStatistics] = useState(null);
   const [activeTab, setActiveTab] = useState('diagram');
+  const [zoom, setZoom] = useState(1.8); // default zoom
+  const [panX, setPanX] = useState(0); // Will be recalculated after diagram renders
+  const [panY, setPanY] = useState(0);
+  const [diagramScale, setDiagramScale] = useState(1.5); // Scale for diagram rendering (1.5x = 50% larger)
 
   useEffect(() => {
-    // Initialize Mermaid
+    // Initialize Mermaid with larger node and text sizes
     mermaid.initialize({ 
-      startOnLoad: true,
+      startOnLoad: false,
       theme: 'default',
       securityLevel: 'loose',
+      // Increase diagram element sizes
+      flowchart: {
+        nodeSpacing: 100,      // Increased from default ~50
+        rankSpacing: 150,      // Increased from default ~50
+        padding: 20,
+        curve: 'linear'
+      },
+      // Global font size increase
+      fontSize: 34,            // Increased to 34px for better readability
+      fontFamily: 'arial, sans-serif',
+      // SVG and text rendering settings
+      securityLevel: 'loose',
+      // Make edges thicker
+      lineWidth: 3
     });
   }, []);
+
+  // Apply zoom transform to wrapper with proper scaling
+  const applyZoomToWrapper = () => {
+    if (mermaidRef.current) {
+      const wrapper = mermaidRef.current;
+      wrapper.style.transform = `scale(${zoom}) translate(${panX}px, ${panY}px)`;
+      console.log('[DIAGRAM] Applied zoom:', zoom, 'pan:', panX, panY);
+    }
+  };
+
+  // Center the diagram by adjusting scroll position
+  const centerDiagram = () => {
+    setTimeout(() => {
+      const container = document.querySelector('.diagram-container');
+      if (container) {
+        // Center horizontally and vertically
+        const scrollLeft = (container.scrollWidth - container.clientWidth) / 2;
+        const scrollTop = (container.scrollHeight - container.clientHeight) / 2;
+        container.scrollLeft = Math.max(0, scrollLeft);
+        container.scrollTop = Math.max(0, scrollTop);
+        console.log('[DIAGRAM] Centered diagram - scrollLeft:', scrollLeft, 'scrollTop:', scrollTop);
+      }
+    }, 150);
+  };
 
   useEffect(() => {
     const fetchData = async () => {
@@ -63,18 +106,101 @@ const ResultsPage = () => {
     fetchData();
   }, [location.state]);
 
+  // Re-render diagram when activeTab changes to 'diagram' AND diagramCode exists
   useEffect(() => {
-    // Render Mermaid diagram when code changes
-    if (diagramCode && mermaidRef.current) {
-      try {
-        mermaidRef.current.innerHTML = diagramCode;
-        mermaid.contentLoaded();
-      } catch (err) {
-        console.error('Error rendering Mermaid diagram:', err);
-        setError('Failed to render diagram');
+    if (activeTab === 'diagram' && diagramCode && mermaidRef.current) {
+      console.log('[DIAGRAM] Starting render process');
+      
+      // Reset diagram scale when rendering a new diagram
+      setDiagramScale(1.5);
+      
+      // Clear previous content
+      mermaidRef.current.innerHTML = '';
+      
+      // Generate a unique ID for this diagram instance
+      renderCounterRef.current++;
+      const diagramId = `mermaid-${renderCounterRef.current}`;
+      
+      // Create the diagram div
+      const diagramDiv = document.createElement('div');
+      diagramDiv.id = diagramId;
+      diagramDiv.className = 'mermaid';
+      diagramDiv.innerHTML = diagramCode;
+      
+      // Append to the ref
+      mermaidRef.current.appendChild(diagramDiv);
+      
+      console.log('[DIAGRAM] Created element with id:', diagramId);
+      console.log('[DIAGRAM] Diagram code length:', diagramCode.length);
+      
+      // Use mermaid.run() to render all mermaid divs after DOM is updated
+      setTimeout(() => {
+        try {
+          console.log('[DIAGRAM] Calling mermaid.run()');
+          
+          // Check if mermaid.run exists (v10+ API)
+          if (mermaid.run && typeof mermaid.run === 'function') {
+            mermaid.run().then(() => {
+              console.log('[DIAGRAM] Mermaid.run() completed successfully');
+              // After render, apply zoom to wrapper and center diagram
+              applyZoomToWrapper();
+              centerDiagram();
+            }).catch((err) => {
+              console.error('[DIAGRAM] Mermaid.run() error:', err);
+              // Fallback to contentLoaded
+              console.log('[DIAGRAM] Trying fallback with contentLoaded');
+              mermaid.contentLoaded();
+              setTimeout(() => {
+                applyZoomToWrapper();
+                centerDiagram();
+              }, 100);
+            });
+          } else {
+            // Fallback for older versions
+            console.log('[DIAGRAM] mermaid.run not available, using contentLoaded');
+            mermaid.contentLoaded();
+            setTimeout(() => {
+              applyZoomToWrapper();
+              centerDiagram();
+            }, 100);
+          }
+        } catch (e) {
+          console.error('[DIAGRAM] Error:', e);
+          // Final fallback
+          try {
+            mermaid.contentLoaded();
+            setTimeout(() => {
+              applyZoomToWrapper();
+              centerDiagram();
+            }, 100);
+          } catch (e2) {
+            console.error('[DIAGRAM] All rendering attempts failed:', e2);
+          }
+        }
+      }, 100);
+    }
+  }, [activeTab, diagramCode]);
+
+  // Update zoom transform when zoom or pan state changes
+  useEffect(() => {
+    if (activeTab === 'diagram' && mermaidRef.current) {
+      applyZoomToWrapper();
+    }
+  }, [zoom, panX, panY, activeTab]);
+
+  // Apply scale to mermaid diagram using CSS transform (much simpler)
+  useEffect(() => {
+    if (activeTab === 'diagram' && mermaidRef.current) {
+      const mermaidDiv = mermaidRef.current.querySelector('.mermaid');
+      if (mermaidDiv) {
+        mermaidDiv.style.transform = `scale(${diagramScale})`;
+        mermaidDiv.style.transformOrigin = '0 0';
+        mermaidDiv.style.width = `${100 * diagramScale}%`;
+        mermaidDiv.style.height = 'auto';
+        console.log('[DIAGRAM] Applied diagram scale:', diagramScale);
       }
     }
-  }, [diagramCode]);
+  }, [diagramScale, activeTab]);
 
   if (loading) {
     return (
@@ -112,6 +238,29 @@ const ResultsPage = () => {
         </button>
       </div>
 
+      {/* Zoom controls */}
+      {activeTab === 'diagram' && (
+        <div style={{ display: 'flex', gap: 10, alignItems: 'center', marginBottom: 12 }}>
+          <label style={{ color: '#ccc' }}>Zoom:</label>
+          <button onClick={() => setZoom(z => Math.max(0.2, +(z - 0.2).toFixed(2)))}>-</button>
+          <input type="range" min="0.2" max="3" step="0.1" value={zoom} onChange={(e) => setZoom(parseFloat(e.target.value))} />
+          <button onClick={() => setZoom(z => Math.min(5, +(z + 0.2).toFixed(2)))}>+</button>
+          <button onClick={() => { setZoom(1.8); setPanX(0); setPanY(0); centerDiagram(); }}>Reset</button>
+        </div>
+      )}
+
+      {/* Scale controls for diagram */}
+      {activeTab === 'diagram' && (
+        <div style={{ display: 'flex', gap: 10, alignItems: 'center', marginBottom: 12 }}>
+          <label style={{ color: '#ccc' }}>Diagram Size:</label>
+          <button onClick={() => setDiagramScale(s => Math.max(0.5, +(s - 0.1).toFixed(2)))}>-</button>
+          <input type="range" min="0.5" max="3.0" step="0.1" value={diagramScale} onChange={(e) => setDiagramScale(parseFloat(e.target.value))} />
+          <button onClick={() => setDiagramScale(s => Math.min(3.0, +(s + 0.1).toFixed(2)))}>+</button>
+          <button onClick={() => setDiagramScale(1.5)}>Reset</button>
+          <span style={{ color: '#aaa', fontSize: '12px' }}>{(diagramScale * 100).toFixed(0)}%</span>
+        </div>
+      )}
+
       <div className="tabs">
         <button 
           className={`tab ${activeTab === 'diagram' ? 'active' : ''}`}
@@ -137,8 +286,8 @@ const ResultsPage = () => {
         {activeTab === 'diagram' && (
           <div className="diagram-container">
             {diagramCode ? (
-              <div className="mermaid" ref={mermaidRef}>
-                {diagramCode}
+              <div ref={mermaidRef} className="mermaid-wrapper">
+                {/* Mermaid diagram will be rendered here by useEffect */}
               </div>
             ) : (
               <p>No diagram available</p>

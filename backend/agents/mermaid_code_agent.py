@@ -10,6 +10,12 @@ from pathlib import Path
 from datetime import datetime
 
 from llm.prompts import MERMAID_AGENT_PROMPT
+from llm.mermaid_validator import validate_and_clean_mermaid
+from llm.mermaid_fixer import MermaidSyntaxFixer
+from utils.debug_logger import (
+    log_llm_request, log_llm_response, log_mermaid_code, 
+    log_error, log_validation_result
+)
 
 logger = logging.getLogger(__name__)
 
@@ -58,6 +64,9 @@ class MermaidCodeAgent:
                 json.dumps(analysis_output, indent=2)
             )
             
+            # Log prompt for debugging
+            log_llm_request("diagram_generation", prompt, f"{repo_owner}_{repo_name}")
+            
             if stream_callback:
                 stream_callback("  → Sending architecture to AI for visualization...")
             
@@ -79,15 +88,44 @@ class MermaidCodeAgent:
                 stream_callback=llm_stream_callback
             )
             
+            # Log response for debugging
+            log_llm_response("diagram_generation", response, f"{repo_owner}_{repo_name}")
+            
             if stream_callback:
                 stream_callback("  → Extracting Mermaid code...")
             
             # Extract Mermaid code from response (may be wrapped in markdown)
             try:
                 mermaid_code = self._extract_mermaid_from_response(response)
+                log_mermaid_code(mermaid_code, "diagram_generation", f"{repo_owner}_{repo_name}", is_fixed=False)
             except ValueError as e:
                 logger.error(f"Could not extract Mermaid code from response: {response[:200]}")
+                log_error(str(e), "diagram_extraction", f"{repo_owner}_{repo_name}", e)
                 raise ValueError(f"Could not extract Mermaid code from response: {e}")
+            
+            if stream_callback:
+                stream_callback("  → Applying syntax fixes...")
+            
+            # Apply syntax fixes to handle common LLM errors
+            mermaid_code_fixed = MermaidSyntaxFixer.fix_common_syntax_errors(mermaid_code)
+            log_mermaid_code(mermaid_code_fixed, "diagram_generation", f"{repo_owner}_{repo_name}", is_fixed=True)
+            
+            if stream_callback:
+                stream_callback("  → Validating Mermaid syntax...")
+            
+            # Validate and clean Mermaid code
+            mermaid_code_final, is_valid = validate_and_clean_mermaid(mermaid_code_fixed)
+            log_validation_result(is_valid, "", mermaid_code_final, "diagram_generation", f"{repo_owner}_{repo_name}")
+            
+            if not is_valid:
+                logger.warning(f"Mermaid code validation failed, but proceeding with best effort")
+                if stream_callback:
+                    stream_callback(f"  ⚠️ Diagram may have syntax issues, attempting to render...")
+            else:
+                if stream_callback:
+                    stream_callback(f"  ✅ Mermaid syntax validated")
+            
+            mermaid_code = mermaid_code_final
             
             logger.info(f"Mermaid diagram generation complete for {repo_owner}/{repo_name}")
             

@@ -6,7 +6,8 @@ from core.database import _db
 from routes import health
 from routes import repositories
 from routes import parsed_metadata
-from routes import analysis
+from routes.analysis import router as analysis_router
+from routes.test_stream import router as test_stream_router
 from utils.logger import logger
 
 
@@ -15,11 +16,11 @@ async def lifespan(app: FastAPI):
     """Application lifespan context manager"""
     # Startup
     logger.info("Starting GitViz Backend API")
-    await _db.connect()
     yield
     # Shutdown
     logger.info("Shutting down GitViz Backend API")
-    await _db.disconnect()
+    db = _db
+    db.client.close()
 
 
 # Create FastAPI app
@@ -41,11 +42,12 @@ app.add_middleware(
 )
 
 
-# Include routers
+# Register routes
 app.include_router(health.router)
 app.include_router(repositories.router)
 app.include_router(parsed_metadata.router)
-app.include_router(analysis.router)
+app.include_router(analysis_router)
+app.include_router(test_stream_router)
 
 
 # Root endpoint
@@ -57,6 +59,21 @@ async def root():
         "documentation": "/docs",
         "openapi_schema": "/openapi.json"
     }
+
+
+@app.on_event("startup")
+async def startup_event():
+    """Startup event for initializing resources"""
+    # No need to call _db.connect() as motor handles it automatically
+    pass
+
+
+@app.on_event("shutdown")
+async def shutdown_event():
+    """Shutdown event for cleaning up resources"""
+    # Close the MongoDB client
+    db = _db
+    db.client.close()
 
 
 if __name__ == "__main__":

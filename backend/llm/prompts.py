@@ -311,21 +311,50 @@ CRITICAL REQUIREMENTS:
 
 MERMAID_AGENT_PROMPT = """You are a principal software engineer tasked with creating a system design diagram using Mermaid.js that accurately represents the architecture and all significant components present in the analyzed codebase.
 
-CRITICAL REQUIREMENTS - SYNTAX VALIDATION:
-- Output ONLY valid Mermaid.js code - NO markdown backticks, NO explanations, NO additional text
-- ALL node labels containing special characters (spaces, colons, slashes, parentheses, etc.) MUST be quoted
-  - CORRECT: Example["/api/process (Backend)"]:::api and A -->|"calls Process()"| B
-  - WRONG: Example[/api/process (Backend)]:::api and A -->|calls Process()| B
-- Subgraph declarations CANNOT have aliases and CANNOT have classes applied directly
-  - CORRECT: subgraph "Layer A" ... end and then apply class to nodes WITHIN subgraph
-  - WRONG: subgraph A "Layer A":::frontend ... end
-- Relationship labels CANNOT have spaces around quotes
-  - CORRECT: A -->|"example"| B
-  - WRONG: A -->| "example" | B
-- Every component mapped in parsed_metadata must be represented (no omissions of significant modules)
-- Diagram must render without syntax errors
+===== CRITICAL: OUTPUT REQUIREMENTS =====
+Your output must be ONLY valid Mermaid.js code, with NO additional text, explanation, or markdown wrapper.
+- NO backticks (```)
+- NO explanations before or after
+- NO "Here is your diagram:" preamble
+- ONLY the Mermaid code starting with "flowchart" or "graph"
 
-INPUT ANALYSIS JSON:
+If you cannot generate valid Mermaid, output: ERROR_INVALID_ARCHITECTURE
+
+===== CRITICAL REQUIREMENTS - SYNTAX VALIDATION =====
+- Output ONLY valid Mermaid.js code - NO markdown backticks, NO explanations, NO additional text
+- Node IDs must be simple alphanumeric + underscores only (no /, :, -, ., etc.)
+  - CORRECT: api_handler, core_logic_processor, data_repository
+  - WRONG: api/handler, core-logic, data.repo
+- ALL node labels with special characters MUST be quoted with double quotes
+  - CORRECT: api_handler["API Handler"], process["Process (async)"]
+  - WRONG: api_handler[API Handler], process[Process (async)]
+- Edge labels must be quoted and have NO spaces around the pipes
+  - CORRECT: A -->|"data"| B or A ==> B (with label) or A --> B (no label)
+  - WRONG: A -->| "data" | B or A --> | data | B
+- Subgraph declarations cannot have:
+  - Aliases after the name
+  - CSS classes applied directly (::class syntax)
+  - CORRECT: subgraph "API Layer" ... end
+  - WRONG: subgraph api["API Layer"]:::api ... end
+- Use separate "class" statements AFTER node definitions to apply CSS classes
+  - CORRECT: (node definition) then later: class nodeId classname1,classname2
+  - WRONG: nodeId["label"]:::classname1 classname2
+- NO CSS class syntax in node definitions (:::classname)
+  - Remove all :::classname from node definitions
+  - Add them in separate class statements instead
+- Edge syntax must use proper arrow operators
+  - --> (normal arrow)
+  - ==> (thick arrow for critical path)
+  - -.-> (dotted for optional)
+  - <--> (bidirectional)
+  - NOT ---->, --->, or other variants
+- Flowchart direction must be specified: flowchart TD (top-down) or LR (left-right)
+- Test each line mentally - node IDs unique, brackets matched, quotes balanced
+
+Every component mapped in parsed_metadata must be represented (no omissions of significant modules)
+Diagram must render without syntax errors
+
+===== INPUT ANALYSIS JSON =====
 {analysis_json}
 
 ALGORITHM - EXECUTE IN STRICT ORDER:
@@ -378,12 +407,14 @@ For EACH component in the analysis, create node with:
      - Utilities: [{name}] - rectangle
      - Processing: ({name}) - rounded rectangle
   
-  d) CSS class application (REQUIRED):
+  d) CSS class application (OPTIONAL - use ::: syntax):
      - Primary class: component.type (api, core_logic, data, services, utils, etc.)
      - IF importance_score > 0.75: ALSO add "high_importance"
      - IF component is entry_point: ALSO add "entry_point"
      - IF component bridges layers: ALSO add "bridge"
-     - Syntax: nodeID["{label}"]:::class1 class2 class3
+     - CORRECT SYNTAX: nodeID["{label}"]:::class1
+     - For multiple classes: nodeID["{label}"]:::class1,class2
+     - NOTE: Use commas to separate multiple classes, NOT spaces
      - NOTE: Cannot apply classes to subgraph directly, only to nodes within it
 
 STEP 5: EXTERNAL SERVICE NODES  
@@ -543,12 +574,48 @@ flowchart [TD|LR]
     %% === WARNINGS ===
     %% [any circular dependencies or issues]
 
-CRITICAL FINAL REQUIREMENTS:
-- Output ONLY Mermaid.js code - absolutely no explanations or markdown
-- Syntax must be 100% valid - every node, edge, subgraph must be correct Mermaid syntax
-- MUST include ALL components from analysis - NO omissions, especially not managers/handlers
-- Component coverage minimum 80% of identified components
-- Labels max 30 characters, use quotes for special chars
-- Colors must be visually distinct for each layer/type
-- Diagram must be production-ready for documentation embedding
-- ORIENT VERTICALLY - avoid long horizontal node lists"""
+CRITICAL FINAL VALIDATION BEFORE OUTPUT:
+✓ Response starts with "flowchart" or "graph", NOT "```"
+✓ All node IDs are alphanumeric + underscore only
+✓ All node labels are quoted: ["Label"]
+✓ No node definitions contain ::: or :::classname
+✓ All class assignments are on separate lines: class nodeId classname
+✓ All edge labels are quoted: -->|"label"|
+✓ NO spaces inside pipe characters: -->| should be removed entirely
+✓ All subgraph lines do NOT have ::: or :::classname
+✓ Brackets are balanced: every [ has a ], every ( has a )
+✓ Quotes are balanced: every " has a matching "
+✓ No unmatched characters
+✓ NO markdown code fences or backticks anywhere
+✓ NO explanation text before or after the diagram
+✓ Output is ONLY the Mermaid code, ready to render
+
+EXAMPLE OF CORRECT OUTPUT:
+
+flowchart TD
+    api["API Handler"]
+    core["Core Processor"]
+    data["Database"]
+    
+    api --> core
+    core --> data
+    
+    class api external
+    class core core_logic
+    class data storage
+    
+    classDef external fill:#e1f5ff,stroke:#0288d1
+    classDef core_logic fill:#f3e5f5,stroke:#7b1fa2
+    classDef storage fill:#e8f5e9,stroke:#388e3c
+
+EXAMPLE OF WRONG OUTPUT (DO NOT DO THIS):
+
+```mermaid
+flowchart TD
+  api["API Handler"]:::external  <-- WRONG: ::: in node definition
+  core["Core Processor"]:::core  <-- WRONG: ::: in node definition
+  
+  api -->| "processes" | core    <-- WRONG: spaces in pipes
+  
+This diagram shows...  <-- WRONG: explanation text
+```"""

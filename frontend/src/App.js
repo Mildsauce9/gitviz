@@ -4,6 +4,7 @@ import Navbar from './components/Navbar';
 import Footer from './components/Footer';
 import LandingPage from './pages/LandingPage';
 import ResultsPage from './pages/ResultsPage';
+import TestStreamPage from './pages/TestStreamPage';
 import './styles/App.css';
 
 function App() {
@@ -14,6 +15,7 @@ function App() {
         <Routes>
           <Route path="/" element={<LandingPage />} />
           <Route path="/results" element={<ResultsPage />} />
+          <Route path="/test-stream" element={<TestStreamPage />} />
         </Routes>
         <Footer />
       </div>
