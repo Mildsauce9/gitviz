@@ -34,6 +34,78 @@ from datetime import datetime
 router = APIRouter(prefix="/api/repositories", tags=["repositories"])
 
 
+def clean_unicode_data(obj: Any) -> Any:
+    """
+    Recursively clean unicode escape sequences from strings in the data structure.
+    Converts \\uXXXX escape sequences to actual unicode characters.
+    """
+    if isinstance(obj, str):
+        # Try to decode unicode escape sequences
+        try:
+            # First encode to raw bytes, then decode unicode escapes
+            return obj.encode('utf-8').decode('unicode_escape').encode('latin1').decode('utf-8')
+        except (UnicodeDecodeError, UnicodeEncodeError):
+            # If that fails, just return the original string
+            return obj
+    elif isinstance(obj, dict):
+        return {key: clean_unicode_data(value) for key, value in obj.items()}
+    elif isinstance(obj, list):
+        return [clean_unicode_data(item) for item in obj]
+    else:
+        return obj
+
+
+def filter_high_importance_nodes(analysis_output: Dict[str, Any]) -> Dict[str, Any]:
+    """
+    Filter analysis output to only include files and nodes with high relative importance.
+    Removes files where no nodes have high importance.
+    
+    Args:
+        analysis_output: Full analysis output from AnalyzerAgent
+        
+    Returns:
+        Filtered analysis output with only high-importance nodes
+    """
+    try:
+        filtered_output = json.loads(json.dumps(analysis_output))  # Deep copy
+        
+        analysis = filtered_output.get("analysis", {})
+        files = analysis.get("files", [])
+        
+        filtered_files = []
+        total_nodes_before = 0
+        total_nodes_after = 0
+        
+        for file_data in files:
+            nodes = file_data.get("nodes", [])
+            total_nodes_before += len(nodes)
+            
+            # Filter nodes to only those with relative_importance == "high"
+            high_importance_nodes = [
+                node for node in nodes 
+                if node.get("relative_importance") == "high"
+            ]
+            
+            # Only include file if it has at least one high-importance node
+            if high_importance_nodes:
+                file_data["nodes"] = high_importance_nodes
+                filtered_files.append(file_data)
+                total_nodes_after += len(high_importance_nodes)
+        
+        analysis["files"] = filtered_files
+        
+        logger.info(f"[FILTER] Reduced from {len(files)} files to {len(filtered_files)} files with high-importance nodes")
+        logger.info(f"[FILTER] Reduced from {total_nodes_before} total nodes to {total_nodes_after} high-importance nodes")
+        logger.info(f"[FILTER] Reduction: {((total_nodes_before - total_nodes_after) / total_nodes_before * 100):.1f}% fewer nodes")
+        
+        return filtered_output
+        
+    except Exception as e:
+        logger.error(f"Error filtering high-importance nodes: {e}", exc_info=True)
+        # Return original if filtering fails
+        return analysis_output
+
+
 def save_output_to_file(owner: str, name: str, stage: str, data: Any, extension: str = "json") -> str:
     """
     Save output data to the output/ folder
@@ -60,8 +132,12 @@ def save_output_to_file(owner: str, name: str, stage: str, data: Any, extension:
         
         # Save data
         if extension == "json":
+            # Convert data to JSON-serializable format first
+            serializable_data = convert_to_json_serializable(data)
+            # Clean unicode escape sequences
+            cleaned_data = clean_unicode_data(serializable_data)
             with open(filepath, 'w', encoding='utf-8') as f:
-                json.dump(data, f, indent=2, ensure_ascii=False)
+                json.dump(cleaned_data, f, indent=2, ensure_ascii=False)
         else:
             with open(filepath, 'w', encoding='utf-8') as f:
                 f.write(str(data))
@@ -203,8 +279,10 @@ async def analyze_repository_stream(
             progress_queue = asyncio.Queue()
             parse_result_queue = asyncio.Queue()
             
-            def on_file_parsed(current, total, file_path, progress_message):
+            def on_file_parsed(current, total, file_path, progress_message=None, **kwargs):
                 """Synchronous callback for file parsing progress - pushes to queue"""
+                # Handle both 'progress_message' and 'message' parameters
+                message = progress_message or kwargs.get('message', '')
                 logger.info(f"[CALLBACK] Progress: {current}/{total} - {file_path[:50]}")
                 # Put progress update into queue (non-blocking, no await needed)
                 try:
@@ -212,7 +290,7 @@ async def analyze_repository_stream(
                         'current': current,
                         'total': total,
                         'file_path': file_path,
-                        'message': progress_message
+                        'message': message
                     })
                     logger.debug(f"[CALLBACK] Successfully queued progress update")
                 except Exception as e:
@@ -389,6 +467,12 @@ async def analyze_repository_stream(
             await asyncio.sleep(0.1)
             
             # ============================================================
+            # FILTER FOR TRACK B: Only high-importance nodes
+            # ============================================================
+            logger.info("[FILTER] Preparing filtered analysis for Track B (high-importance nodes only)")
+            filtered_analysis_for_track_b = filter_high_importance_nodes(analysis_output)
+            
+            # ============================================================
             # PARALLEL EXECUTION: Track A (Mermaid) and Track B (Analysis)
             # ============================================================
             yield f"data: {json.dumps({'status': 'starting_tracks', 'message': '🚀 Starting Track A (Diagram) and Track B (Analysis) in parallel...'})}\n\n"
@@ -445,14 +529,14 @@ async def analyze_repository_stream(
                 track_b_step_start = time.time()
                 
                 try:
-                    # Step 1: Semantic Purpose Analysis
+                    # Step 1: Semantic Purpose Analysis (using filtered data)
                     step1_start = time.time()
                     logger.info("[Track B] [STEP 1/3] Starting Semantic Purpose Analysis")
                     await send_track_b_llm(f"data: {json.dumps({'status': 'llm_starting', 'agent': 'Semantic Purpose Analysis', 'message': '🔍 Track B (1/3): Analyzing semantic purpose of code...'})}\n\n")
                     
                     semantic_agent = SemanticPurposeAgent(llm_client)
                     results['semantic'] = await semantic_agent.analyze(
-                        analysis_results=analysis_output,
+                        analysis_results=filtered_analysis_for_track_b,
                         repo_name=name,
                         repo_owner=owner,
                         stream_callback=send_track_b_llm
@@ -554,8 +638,8 @@ async def analyze_repository_stream(
                             logger.info(f"[SSE] Track A (Mermaid) completed in {track_a_elapsed:.2f}s - IMMEDIATELY sending diagram_ready event")
                             track_a_complete = True
                             
-                            # Save mermaid diagram to output/ folder
-                            save_output_to_file(owner, name, "3_mermaid_diagram", {"mermaid": mermaid_diagram}, "json")
+                            # Save mermaid diagram to output/ folder as .mmd file
+                            save_output_to_file(owner, name, "3_mermaid_diagram", mermaid_diagram, "mmd")
                             
                             # Save diagram immediately
                             logger.info("[SSE] Saving diagram to database NOW...")

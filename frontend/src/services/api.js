@@ -70,10 +70,14 @@ export const analyzeRepositoryStream = async (githubUrl, entryPoints = [], onPro
     while (true) {
       const { done, value } = await reader.read();
       
-      if (done) break;
+      if (done) {
+        console.log('[SSE] Stream complete');
+        break;
+      }
 
       // Accumulate chunks in buffer
-      buffer += decoder.decode(value, { stream: true });
+      const chunk = decoder.decode(value, { stream: true });
+      buffer += chunk;
       
       // Process complete lines
       const lines = buffer.split('\n');
@@ -96,6 +100,16 @@ export const analyzeRepositoryStream = async (githubUrl, entryPoints = [], onPro
                 diagramResult = data.result;
               }
 
+              // Check for cached result (immediate navigation)
+              if (data.status === 'cached' && data.result) {
+                diagramResult = data.result;
+              }
+
+              // Check for complete status (both tracks done)
+              if (data.status === 'complete' && data.result) {
+                diagramResult = data.result;
+              }
+
               // Check if Track B is complete (update analysis tab)
               if (data.status === 'track_b_complete' && data.result) {
                 trackBResult = data.result;
@@ -107,8 +121,8 @@ export const analyzeRepositoryStream = async (githubUrl, entryPoints = [], onPro
               }
             }
           } catch (parseError) {
-            console.warn('Failed to parse SSE line:', line, parseError);
-            // Continue to next line
+            console.warn('[SSE] Failed to parse line:', line.substring(0, 100), parseError.message);
+            // Continue to next line instead of breaking the stream
           }
         }
       }

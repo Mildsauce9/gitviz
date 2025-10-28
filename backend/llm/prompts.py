@@ -326,8 +326,11 @@ If you cannot generate valid Mermaid, output: ERROR_INVALID_ARCHITECTURE
   - CORRECT: api_handler, core_logic_processor, data_repository
   - WRONG: api/handler, core-logic, data.repo
 - ALL node labels with special characters MUST be quoted with double quotes
-  - CORRECT: api_handler["API Handler"], process["Process (async)"]
+  - CORRECT: api_handler["API Handler"], process["Process async"]
   - WRONG: api_handler[API Handler], process[Process (async)]
+  - CRITICAL: NEVER use parentheses inside square brackets like [("text")] - this is invalid syntax
+  - CORRECT: node["📄 PDF Document"] or node["PDF Document"]
+  - WRONG: node[("📄 PDF Document")] or node[('text')]
 - Edge labels must be quoted and have NO spaces around the pipes
   - CORRECT: A -->|"data"| B or A ==> B (with label) or A --> B (no label)
   - WRONG: A -->| "data" | B or A --> | data | B
@@ -398,14 +401,22 @@ For EACH component in the analysis, create node with:
   a) Safe ID: Use component.id, replace any special chars with underscore
   b) Human-readable label: Use component.name, wrap in quotes if contains special chars
   c) Shape selection (PICK ONE per component type):
-     - API/Entry points: [({name})] - stadium/pill shape
-     - Controllers/Handlers: ({name}) - rounded rectangle  
-     - Managers/Sessions: [{name}] - regular rectangle (emphasis on control flow)
-     - Core logic: [{name}] - rectangle
-     - Services: ({name}) - rounded rectangle
-     - Data/Repos: [(({name}))] - cylinder
-     - Utilities: [{name}] - rectangle
-     - Processing: ({name}) - rounded rectangle
+     - API/Entry points: (["name"]) - rounded edges (use double brackets, NOT parentheses inside)
+     - Controllers/Handlers: ("name") - rounded rectangle  
+     - Managers/Sessions: ["name"] - regular rectangle (emphasis on control flow)
+     - Core logic: ["name"] - rectangle
+     - Services: ("name") - rounded rectangle
+     - Data/Repos: [("name")] - database/storage shape (ONLY use parentheses for data storage)
+     - Utilities: ["name"] - rectangle
+     - Processing: ("name") - rounded rectangle
+  
+  CRITICAL SYNTAX RULES:
+  - NEVER nest parentheses inside square brackets except for data storage: [("text")]
+  - For API/Entry: Use (["text"]) or just ["text"] - do NOT use [("text")]
+  - Always quote labels with special characters or emojis
+  - Examples:
+    * CORRECT: api_handler["API Handler"], db[("Database")], entry(["Entry Point"])
+    * WRONG: api_handler[("API Handler")], entry[("Entry Point")]
   
   d) CSS class application (OPTIONAL - use ::: syntax):
      - Primary class: component.type (api, core_logic, data, services, utils, etc.)

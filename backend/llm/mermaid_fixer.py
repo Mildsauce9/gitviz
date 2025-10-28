@@ -15,6 +15,34 @@ class MermaidSyntaxFixer:
     @staticmethod
     def fix_unmatched_parentheses(code: str) -> str:
         """Fix unmatched or incorrectly nested parentheses in node definitions."""
+        original_code = code
+        
+        # Pattern 1: Fix [(" ... ")] to [" ... "] (remove inner parentheses)
+        # This is the most common error from LLMs using parentheses inside square brackets
+        pattern1_matches = re.findall(r'\[\("([^"]+)"\)\]', code)
+        if pattern1_matches:
+            logger.info(f"Fixing {len(pattern1_matches)} instances of [('text')] syntax")
+        code = re.sub(r'\[\("([^"]+)"\)\]', r'["\1"]', code)
+        code = re.sub(r"\[\('([^']+)'\)\]", r"['\1']", code)
+        
+        # Pattern 2: Fix [( ... )] without quotes to [ ... ]
+        pattern2_matches = re.findall(r'\[\(([^\)]+)\)\]', code)
+        if pattern2_matches:
+            logger.info(f"Fixing {len(pattern2_matches)} instances of [(text)] syntax")
+        code = re.sub(r'\[\(([^\)]+)\)\]', r'[\1]', code)
+        
+        # Pattern 3: Fix double/triple parentheses like [(( ... ))] to [" ... "]
+        pattern3_matches = re.findall(r'\[\(\(([^\)]+)\)\)\]', code)
+        if pattern3_matches:
+            logger.info(f"Fixing {len(pattern3_matches)} instances of [((text))] syntax")
+        code = re.sub(r'\[\(\(([^\)]+)\)\)\]', r'["\1"]', code)
+        
+        # Pattern 4: Fix any remaining [( combinations that might slip through
+        # Match node_id[( and convert to node_id["
+        code = re.sub(r'(\w+)\[\(', r'\1["', code)
+        # Match )] at end and convert to "]
+        code = re.sub(r'\)\](\s|$|-->|==>|-\.-|<--)', r'"\]\1', code)
+        
         # Find nodes with mismatched brackets/parentheses
         # Pattern: node_id[content with unclosed paren]
         
@@ -34,6 +62,10 @@ class MermaidSyntaxFixer:
         
         # Fix node labels
         code = re.sub(r'(\w+\[)([^\]]+)(\])', fix_label, code)
+        
+        if code != original_code:
+            logger.info("Successfully fixed parentheses syntax issues in Mermaid code")
+        
         return code
     
     @staticmethod
@@ -149,10 +181,10 @@ class MermaidSyntaxFixer:
         code = MermaidSyntaxFixer.fix_triple_backticks(code)
         code = MermaidSyntaxFixer.remove_invalid_comments(code)
         code = MermaidSyntaxFixer.fix_node_id_special_chars(code)
+        code = MermaidSyntaxFixer.fix_unmatched_parentheses(code)  # MOVED EARLIER - critical fix
         code = MermaidSyntaxFixer.fix_edge_labels(code)
         code = MermaidSyntaxFixer.fix_class_definitions(code)
         code = MermaidSyntaxFixer.fix_quote_issues(code)
-        code = MermaidSyntaxFixer.fix_unmatched_parentheses(code)
         
         logger.info("Mermaid syntax fixes applied")
         return code.strip()
